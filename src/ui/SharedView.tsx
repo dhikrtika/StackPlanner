@@ -1,7 +1,7 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import { Controls, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -58,7 +58,6 @@ export function SharedView({ project }: { project: Project }) {
             fitView
             style={{ backgroundColor: "#FAFAF8" }}
           >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} color="#D4D4D0" />
             <Controls showInteractive={false} />
           </ReactFlow>
         </ReactFlowProvider>

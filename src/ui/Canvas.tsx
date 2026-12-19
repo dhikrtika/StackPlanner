@@ -1,7 +1,7 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Background, BackgroundVariant, Controls, ReactFlow, useReactFlow } from "@xyflow/react";
+import { Controls, ReactFlow, useReactFlow } from "@xyflow/react";
 import type { DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
@@ -50,7 +50,6 @@ export function Canvas() {
         deleteKeyCode={DELETE_KEYS}
         style={{ backgroundColor: "#FAFAF8" }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} color="#D4D4D0" />
         <Controls showInteractive={false} />
       </ReactFlow>
       {isHydrated && nodes.length === 0 && (

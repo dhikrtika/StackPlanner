@@ -27,7 +27,7 @@ States to handle: empty canvas, critic loading, critic limit reached (ask for ow
 Inputs: daily active users, requests per user/day, AI calls per user/day, avg tokens in/out. Each node computes monthly usage vs its free-tier limit: <70% green, 70–100% amber, >100% red; cost = overage × unit price. Highest % = bottleneck. All assumptions and price sources are shown.
 
 ## Visual style
-Light whiteboard: `#FAFAF8` dot-grid background, white cards with 1px border. Category colors: frontend blue, backend violet, database green, LLM orange, storage teal. Inter for text, JetBrains Mono for numbers.
+Light whiteboard: plain `#FAFAF8` background (no dot grid), white cards with 1px border. Category colors: frontend blue, backend violet, database green, LLM orange, storage teal. Inter for text, JetBrains Mono for numbers.
 
 ## Milestones
 | # | Slice | Done when |
