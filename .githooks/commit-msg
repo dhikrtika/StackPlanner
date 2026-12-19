@@ -1,0 +1,6 @@
+#!/bin/sh
+# Reject commits whose message credits Claude/Anthropic. The repo owner is the only author.
+if grep -qiE 'co-authored-by:.*(claude|anthropic)|noreply@anthropic\.com|claude-session:|generated with \[?claude code' "$1"; then
+  echo "commit-msg: AI attribution lines are not allowed in this repo. Remove the Co-Authored-By / Claude lines and commit again." >&2
+  exit 1
+fi
