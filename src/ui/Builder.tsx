@@ -1,0 +1,43 @@
+"use client";
+
+import { ReactFlowProvider } from "@xyflow/react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { ShareProject } from "@/shared/types";
+import { Canvas } from "./Canvas";
+import { NoticeBanner } from "./NoticeBanner";
+import { Palette } from "./Palette";
+import { ShareButton } from "./ShareButton";
+import { createCanvasStore } from "./store";
+import { CanvasStoreContext } from "./storeContext";
+
+export function Builder({ onShare }: { onShare: ShareProject }) {
+  const [store] = useState(() => createCanvasStore());
+
+  // Read the saved canvas only after mount so server and client render the same first frame.
+  useEffect(() => {
+    store.getState().hydrate();
+  }, [store]);
+
+  return (
+    <CanvasStoreContext.Provider value={store}>
+      <ReactFlowProvider>
+        <div className="flex h-dvh flex-col">
+          <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4">
+            <Link href="/" className="font-semibold tracking-tight text-zinc-900">
+              StackPlanner
+            </Link>
+            <ShareButton onShare={onShare} />
+          </header>
+          <NoticeBanner />
+          <div className="flex min-h-0 flex-1">
+            <Palette />
+            <main className="min-h-0 flex-1">
+              <Canvas />
+            </main>
+          </div>
+        </div>
+      </ReactFlowProvider>
+    </CanvasStoreContext.Provider>
+  );
+}
