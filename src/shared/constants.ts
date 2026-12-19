@@ -1,0 +1,28 @@
+import type { NodeKind } from "./types";
+
+export const NODE_KINDS = ["frontend", "backend", "database", "llm"] as const satisfies readonly NodeKind[];
+
+/** Display name, accent color and short hint for each node kind (colors from PLAN.md). */
+export const NODE_KIND_META: Record<NodeKind, { label: string; color: string; hint: string }> = {
+  frontend: { label: "Frontend", color: "#2563EB", hint: "Web or mobile app" },
+  backend: { label: "Backend", color: "#7C3AED", hint: "API or server" },
+  database: { label: "Database", color: "#16A34A", hint: "Postgres, KV…" },
+  llm: { label: "LLM", color: "#EA580C", hint: "AI model API" },
+};
+
+/** Largest project (as JSON text, in bytes) we accept for saving or sharing. Matches the DB check. */
+export const MAX_PROJECT_BYTES = 102_400;
+
+/** Share-link IDs: 8 characters from this alphabet. Matches the DB check. */
+export const PROJECT_ID_LENGTH = 8;
+export const PROJECT_ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/** localStorage keys. */
+export const STORAGE_KEYS = {
+  project: "stackplanner:project",
+  backup: "stackplanner:project-backup",
+  pendingImport: "stackplanner:pending-import",
+} as const;
+
+/** MIME type used when dragging a palette item onto the canvas. */
+export const DRAG_MIME = "application/x-stackplanner-node";

@@ -12,12 +12,17 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "check:fast": "npm run typecheck && npm run lint && npm run test",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run test:e2e"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run test:e2e",
+    "test:db": "vitest run --config vitest.db.config.mts && playwright test --config playwright.db.config.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "@xyflow/react": "^13.1.0",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
