@@ -2,10 +2,12 @@
 
 import "@xyflow/react/dist/style.css";
 import { Controls, ReactFlow, useReactFlow } from "@xyflow/react";
-import type { DragEvent } from "react";
+import { useMemo, type DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
-import { nodeTypes } from "./CardNode";
+import { styleEdges } from "./edgeStyle";
+import { nodeTypes } from "./nodes/ShapeNode";
+import { BottleneckBanner } from "./panels/BottleneckBanner";
 import { useCanvas } from "./storeContext";
 
 const DELETE_KEYS = ["Backspace", "Delete"];
@@ -23,6 +25,7 @@ export function Canvas() {
   const onConnect = useCanvas((s) => s.onConnect);
   const addNode = useCanvas((s) => s.addNode);
   const { screenToFlowPosition } = useReactFlow();
+  const styledEdges = useMemo(() => styleEdges(edges), [edges]);
 
   const onDragOver = (event: DragEvent) => {
     event.preventDefault();
@@ -40,7 +43,7 @@ export function Canvas() {
     <div className="relative h-full w-full" data-testid="canvas">
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={styledEdges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
@@ -52,6 +55,7 @@ export function Canvas() {
       >
         <Controls showInteractive={false} />
       </ReactFlow>
+      <BottleneckBanner />
       {isHydrated && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
           <div className="max-w-sm rounded-xl border border-dashed border-zinc-300 bg-white/80 p-6 text-center">

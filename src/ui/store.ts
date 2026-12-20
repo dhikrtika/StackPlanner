@@ -1,8 +1,8 @@
 import { addEdge, type Connection, type EdgeChangeset, type NodeChangeset, type XYPosition } from "@xyflow/react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { emptyProject, generateProjectId, parseProject, serializeProject } from "@/core/project";
-import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
-import type { NodeKind, Project } from "@/shared/types";
+import { DEFAULT_WORKLOAD, NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
+import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
 import { flowToProject, projectToFlow, type FlowEdge, type FlowNode } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
@@ -13,6 +13,7 @@ export type Notice = "reset-corrupt" | "imported" | "save-failed";
 export interface CanvasState {
   nodes: FlowNode[];
   edges: FlowEdge[];
+  workload: Workload;
   /** False until the saved canvas has been read; auto-save stays off until then. */
   isHydrated: boolean;
   notice: Notice | null;
@@ -21,6 +22,12 @@ export interface CanvasState {
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
   onConnect: (connection: Connection) => void;
   addNode: (kind: NodeKind, position?: XYPosition) => void;
+  /** Picks a catalog service for a node (null clears it). The plan resets to free. */
+  setService: (nodeId: string, service: string | null) => void;
+  setPlan: (nodeId: string, plan: PlanChoice) => void;
+  setWorkload: (patch: Partial<Workload>) => void;
+  /** Selects one node (or none), like clicking it on the canvas. */
+  selectNode: (nodeId: string | null) => void;
   dismissNotice: () => void;
 }
 
@@ -39,8 +46,17 @@ function newElementId(prefix: string): string {
 }
 
 /** Where a node added by clicking the palette goes: a loose diagonal so cards don't stack. */
+const GRID_COLUMNS = 3;
+const GRID_ROWS = 3;
+const GRID_STEP = { x: 240, y: 300 };
+
 function nextClickPosition(count: number): XYPosition {
-  return { x: 80 + (count % 6) * 40, y: 80 + (count % 6) * 40 + Math.floor(count / 6) * 160 };
+  const slot = count % (GRID_COLUMNS * GRID_ROWS);
+  const layer = Math.floor(count / (GRID_COLUMNS * GRID_ROWS));
+  return {
+    x: 40 + (slot % GRID_COLUMNS) * GRID_STEP.x + layer * 30,
+    y: 60 + Math.floor(slot / GRID_COLUMNS) * GRID_STEP.y + layer * 30,
+  };
 }
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {
@@ -52,6 +68,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
     return {
       nodes: [],
       edges: [],
+      workload: { ...DEFAULT_WORKLOAD },
       isHydrated: false,
       notice: null,
 
@@ -105,10 +122,29 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           id: newElementId("n"),
           type: "card",
           position: position ?? nextClickPosition(nodes.length),
-          data: { kind, label: NODE_KIND_META[kind].label },
+          data: { kind, label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
         set({ nodes: [...nodes, node] });
       },
+
+      setService: (nodeId, service) =>
+        set({
+          nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, service, plan: "free" } } : n)),
+        }),
+
+      setPlan: (nodeId, plan) =>
+        set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, plan } } : n)) }),
+
+      setWorkload: (patch) => set({ workload: { ...get().workload, ...patch } }),
+
+      selectNode: (nodeId) =>
+        set({
+          nodes: get().nodes.map((n) => {
+            const selected = n.id === nodeId;
+            return n.selected === selected ? n : { ...n, selected };
+          }),
+          edges: get().edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
+        }),
 
       dismissNotice: () => set({ notice: null }),
     };
@@ -116,8 +152,9 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
 
   store.subscribe((state, prev) => {
     if (!storage || !state.isHydrated) return;
-    if (state.nodes === prev.nodes && state.edges === prev.edges && prev.isHydrated) return;
-    const text = serializeProject(flowToProject(state.nodes, state.edges));
+    const unchanged = state.nodes === prev.nodes && state.edges === prev.edges && state.workload === prev.workload;
+    if (unchanged && prev.isHydrated) return;
+    const text = serializeProject(flowToProject(state.nodes, state.edges, state.workload));
     if (text === lastSaved) return;
     try {
       storage.setItem(STORAGE_KEYS.project, text);

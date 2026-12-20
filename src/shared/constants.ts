@@ -26,3 +26,25 @@ export const STORAGE_KEYS = {
 
 /** MIME type used when dragging a palette item onto the canvas. */
 export const DRAG_MIME = "application/x-stackplanner-node";
+
+/** Starting traffic for a new canvas: the four assumptions match the "Study buddy" sample. */
+export const DEFAULT_WORKLOAD = {
+  dau: 1_000,
+  requestsPerUser: 20,
+  aiCallsPerUser: 3,
+  tokensIn: 800,
+  tokensOut: 300,
+} as const;
+
+/** The DAU slider's log range. */
+export const DAU_MIN = 100;
+export const DAU_MAX = 1_000_000;
+
+/** Largest value accepted for each workload field (the project schema enforces the same limits). */
+export const WORKLOAD_MAX = {
+  dau: DAU_MAX,
+  requestsPerUser: 100_000,
+  aiCallsPerUser: 10_000,
+  tokensIn: 2_000_000,
+  tokensOut: 2_000_000,
+} as const;

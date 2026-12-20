@@ -15,12 +15,13 @@ if (!url || !anonKey) throw new Error("Fill NEXT_PUBLIC_SUPABASE_URL and NEXT_PU
 const anon = createClient(url, anonKey, { auth: { persistSession: false } });
 
 const project: Project = {
-  version: 1,
+  version: 2,
   nodes: [
-    { id: "n_web", kind: "frontend", label: "RLS test web", x: 0, y: 0 },
-    { id: "n_api", kind: "backend", label: "RLS test api", x: 240, y: 0 },
+    { id: "n_web", kind: "frontend", label: "RLS test web", x: 0, y: 0, service: null, plan: "free" },
+    { id: "n_api", kind: "backend", label: "RLS test api", x: 240, y: 0, service: null, plan: "free" },
   ],
   edges: [{ id: "e_1", source: "n_web", target: "n_api" }],
+  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 async function readRow(id: string) {
@@ -61,7 +62,7 @@ describe("anon cannot change or remove", () => {
     await anon.from("projects").update({ version: 99, data: { hacked: true } }).eq("id", sharedId);
     const after = await readRow(sharedId);
     expect(after).toEqual(before);
-    expect(after?.version).toBe(1);
+    expect(after?.version).toBe(2);
   });
 
   it("DELETE leaves the row in place (verified by reading it again)", async () => {
@@ -80,15 +81,18 @@ describe("database checks", () => {
 
   it("createProject reports an oversized project as too_large", async () => {
     const big: Project = {
-      version: 1,
+      version: 2,
       nodes: Array.from({ length: 2000 }, (_, i) => ({
         id: `n_${i}`,
         kind: "backend" as const,
         label: "A fairly long service label for padding",
         x: i,
         y: i,
+        service: null,
+        plan: "free" as const,
       })),
       edges: [],
+      workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
     };
     expect(projectSizeBytes(big)).toBeGreaterThan(MAX_PROJECT_BYTES);
     expect(await createProject(big)).toEqual({ ok: false, reason: "too_large" });

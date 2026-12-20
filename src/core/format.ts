@@ -12,3 +12,62 @@ export function formatUSD(amount: number): string {
   }
   return usd.format(amount);
 }
+
+const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+/** Rounds to 2 significant figures, for "about" numbers: 3731 -> 3700. */
+export function roundAbout(value: number): number {
+  if (value <= 0 || !Number.isFinite(value)) return 0;
+  const magnitude = 10 ** Math.max(0, Math.floor(Math.log10(value)) - 1);
+  return Math.round(value / magnitude) * magnitude;
+}
+
+/** Whole number with thousands separators: 5000 -> "5,000". */
+export function formatCount(value: number): string {
+  return grouped.format(value);
+}
+
+/** Short DAU label for ticks and badges: 3731 -> "3.7k", 100000 -> "100k", 1000000 -> "1M". */
+export function formatDauShort(value: number): string {
+  const v = roundAbout(value);
+  if (v >= 1_000_000) return `${trim(v / 1_000_000)}M`;
+  if (v >= 1_000) return `${trim(v / 1_000)}k`;
+  return String(v);
+}
+
+function trim(n: number): string {
+  return n.toFixed(1).replace(/\.0$/, "");
+}
+
+/** Percent of a limit for display: 134.2 -> "134%", 0.4 -> "<1%". */
+export function formatPercent(percent: number): string {
+  if (percent > 0 && percent < 1) return "<1%";
+  return `${Math.round(percent)}%`;
+}
+
+/** The DAU slider is logarithmic: position 0..SLIDER_STEPS maps to min..max DAU. */
+export const SLIDER_STEPS = 1_000;
+
+export function dauToSlider(dau: number, min: number, max: number): number {
+  const clamped = Math.min(max, Math.max(min, dau));
+  return Math.round((Math.log10(clamped / min) / Math.log10(max / min)) * SLIDER_STEPS);
+}
+
+/** Slider position back to a tidy DAU (2 significant figures). */
+export function sliderToDau(position: number, min: number, max: number): number {
+  const raw = min * (max / min) ** (position / SLIDER_STEPS);
+  return Math.min(max, Math.max(min, roundAbout(raw)));
+}
+
+/**
+ * Reads a number typed by the user: "5000", "5,000", "5k", "1.2M", "1e3".
+ * Returns null for anything else or a negative number; the caller clamps to its range.
+ */
+export function parseAmount(text: string): number | null {
+  const cleaned = text.trim().replace(/[,_\s]/g, "").toLowerCase();
+  const match = /^(\d+(?:\.\d+)?(?:e\d+)?)([km]?)$/.exec(cleaned);
+  if (!match) return null;
+  const multiplier = match[2] === "k" ? 1_000 : match[2] === "m" ? 1_000_000 : 1;
+  const value = Number(match[1]) * multiplier;
+  return Number.isFinite(value) ? value : null;
+}

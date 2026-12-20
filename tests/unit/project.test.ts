@@ -12,12 +12,13 @@ import { MAX_PROJECT_BYTES } from "@/shared/constants";
 import type { Project } from "@/shared/types";
 
 const sample: Project = {
-  version: 1,
+  version: 2,
   nodes: [
-    { id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0 },
-    { id: "n_api", kind: "backend", label: "API", x: 240, y: 0 },
+    { id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0, service: null, plan: "free" },
+    { id: "n_api", kind: "backend", label: "API", x: 240, y: 0, service: null, plan: "free" },
   ],
   edges: [{ id: "e_1", source: "n_web", target: "n_api" }],
+  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 describe("save and load", () => {
@@ -30,10 +31,38 @@ describe("save and load", () => {
   });
 });
 
+describe("older saves", () => {
+  it("upgrades a version 1 project (before the cost engine) to version 2", () => {
+    const v1 = {
+      version: 1,
+      nodes: [{ id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0 }],
+      edges: [],
+    };
+    expect(parseProject(JSON.stringify(v1))).toEqual({
+      ok: true,
+      project: {
+        version: 2,
+        nodes: [{ id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0, service: null, plan: "free" }],
+        edges: [],
+        workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
+      },
+    });
+  });
+
+  it("still rejects a broken version 1 project", () => {
+    const v1 = { version: 1, nodes: [{ id: "a", kind: "queue", label: "", x: 0, y: 0 }], edges: [] };
+    expect(parseProject(JSON.stringify(v1))).toEqual({ ok: false, reason: "invalid" });
+  });
+});
+
 describe("rejects corrupt data", () => {
   it.each([
     ["broken JSON", "{not json"],
-    ["wrong version", JSON.stringify({ ...sample, version: 2 })],
+    ["unknown version", JSON.stringify({ ...sample, version: 3 })],
+    ["unknown plan", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], plan: "enterprise" }] })],
+    ["negative DAU", JSON.stringify({ ...sample, workload: { ...sample.workload, dau: -1 } })],
+    ["DAU above the slider range", JSON.stringify({ ...sample, workload: { ...sample.workload, dau: 2_000_000 } })],
+    ["missing workload", JSON.stringify({ ...sample, workload: undefined })],
     ["unknown node kind", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], kind: "queue" }] })],
     ["extra React Flow fields", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], selected: true }] })],
     ["edge to a missing node", JSON.stringify({ ...sample, edges: [{ id: "e", source: "n_web", target: "ghost" }] })],
@@ -47,22 +76,32 @@ describe("rejects corrupt data", () => {
 describe("size limit", () => {
   function projectWithNodes(count: number): Project {
     return {
-      version: 1,
+      version: 2,
       nodes: Array.from({ length: count }, (_, i) => ({
         id: `n_${i}`,
         kind: "backend" as const,
         label: "A fairly long service label for padding",
         x: i,
         y: i,
+        service: null,
+        plan: "free" as const,
       })),
       edges: [],
+      workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
     };
   }
 
   it("measures size the way Postgres jsonb prints it (space after : and ,)", () => {
-    const project: Project = { version: 1, nodes: [], edges: [] };
-    // jsonb text: {"edges": [], "nodes": [], "version": 1}
-    expect(projectSizeBytes(project)).toBe('{"version": 1, "nodes": [], "edges": []}'.length);
+    const project: Project = {
+      version: 2,
+      nodes: [],
+      edges: [],
+      workload: { dau: 1, requestsPerUser: 2, aiCallsPerUser: 3, tokensIn: 4, tokensOut: 5 },
+    };
+    expect(projectSizeBytes(project)).toBe(
+      '{"version": 2, "nodes": [], "edges": [], "workload": {"dau": 1, "requestsPerUser": 2, "aiCallsPerUser": 3, "tokensIn": 4, "tokensOut": 5}}'
+        .length,
+    );
   });
 
   it("rejects projects over the limit", () => {

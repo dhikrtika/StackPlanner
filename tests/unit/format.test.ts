@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatUSD } from "@/core/format";
+import { dauToSlider, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
 
 describe("formatUSD", () => {
   it("formats costs with two decimals", () => {
@@ -11,5 +11,76 @@ describe("formatUSD", () => {
   it("rejects negative or invalid amounts", () => {
     expect(() => formatUSD(-1)).toThrow(RangeError);
     expect(() => formatUSD(Number.NaN)).toThrow(RangeError);
+  });
+});
+
+describe("DAU and percent formatting", () => {
+  it.each([
+    [3731.3, 3_700],
+    [5_000, 5_000],
+    [96, 96],
+    [123_456, 120_000],
+    [0, 0],
+  ])("roundAbout(%s) = %s", (input, expected) => {
+    expect(roundAbout(input)).toBe(expected);
+  });
+
+  it.each([
+    [3731.3, "3.7k"],
+    [100, "100"],
+    [1_000, "1k"],
+    [10_000, "10k"],
+    [100_000, "100k"],
+    [1_000_000, "1M"],
+  ])("formatDauShort(%s) = %s", (input, expected) => {
+    expect(formatDauShort(input)).toBe(expected);
+  });
+
+  it("formats percents", () => {
+    expect(formatPercent(134.2)).toBe("134%");
+    expect(formatPercent(0.4)).toBe("<1%");
+    expect(formatPercent(0)).toBe("0%");
+  });
+
+  it("groups counts", () => {
+    expect(formatCount(5_000)).toBe("5,000");
+  });
+});
+
+describe("log slider", () => {
+  it("maps the ends and the decades evenly", () => {
+    expect(dauToSlider(100, 100, 1_000_000)).toBe(0);
+    expect(dauToSlider(1_000, 100, 1_000_000)).toBe(250);
+    expect(dauToSlider(10_000, 100, 1_000_000)).toBe(500);
+    expect(dauToSlider(1_000_000, 100, 1_000_000)).toBe(1_000);
+  });
+
+  it("clamps out-of-range DAU", () => {
+    expect(dauToSlider(5, 100, 1_000_000)).toBe(0);
+    expect(dauToSlider(9e9, 100, 1_000_000)).toBe(1_000);
+  });
+
+  it("turns positions back into tidy DAU values", () => {
+    expect(sliderToDau(0, 100, 1_000_000)).toBe(100);
+    expect(sliderToDau(500, 100, 1_000_000)).toBe(10_000);
+    expect(sliderToDau(1_000, 100, 1_000_000)).toBe(1_000_000);
+    expect(sliderToDau(dauToSlider(5_000, 100, 1_000_000), 100, 1_000_000)).toBe(5_000);
+  });
+});
+
+describe("typed amounts", () => {
+  it.each([
+    ["5000", 5_000],
+    ["5,000", 5_000],
+    [" 5k ", 5_000],
+    ["1.2M", 1_200_000],
+    ["1e3", 1_000],
+    ["0", 0],
+  ])("parses %j as %s", (text, expected) => {
+    expect(parseAmount(text)).toBe(expected);
+  });
+
+  it.each(["", "abc", "-5", "5kk", "1.2.3", "k"])("rejects %j", (text) => {
+    expect(parseAmount(text)).toBeNull();
   });
 });

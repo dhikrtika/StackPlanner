@@ -17,3 +17,40 @@ body {
   color: var(--foreground);
   font-family: var(--font-inter), system-ui, sans-serif;
 }
+
+/* DAU slider: the track and fill are drawn behind; the native input only shows its thumb. */
+.dau-slider {
+  appearance: none;
+  background: transparent;
+  margin: 0;
+  cursor: pointer;
+}
+.dau-slider::-webkit-slider-runnable-track {
+  height: 20px;
+  background: transparent;
+}
+.dau-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #18181b;
+}
+.dau-slider::-moz-range-track {
+  background: transparent;
+}
+.dau-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #18181b;
+}
+.dau-slider:focus-visible {
+  outline: none;
+}
+.dau-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(24, 24, 27, 0.12);
+}
