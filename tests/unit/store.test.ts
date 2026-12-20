@@ -16,18 +16,20 @@ function memoryStorage(initial: Record<string, string> = {}): StorageLike & { da
 }
 
 const saved: Project = {
-  version: 1,
+  version: 2,
   nodes: [
-    { id: "a", kind: "frontend", label: "Web", x: 0, y: 0 },
-    { id: "b", kind: "backend", label: "API", x: 200, y: 0 },
+    { id: "a", kind: "frontend", label: "Web", x: 0, y: 0, service: null, plan: "free" },
+    { id: "b", kind: "backend", label: "API", x: 200, y: 0, service: null, plan: "free" },
   ],
   edges: [{ id: "e", source: "a", target: "b" }],
+  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 const shared: Project = {
-  version: 1,
-  nodes: [{ id: "s", kind: "llm", label: "Gemini", x: 50, y: 50 }],
+  version: 2,
+  nodes: [{ id: "s", kind: "llm", label: "Gemini", x: 50, y: 50, service: null, plan: "free" }],
   edges: [],
+  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 function savedProject(storage: StorageLike): Project {
@@ -56,7 +58,7 @@ describe("hydration and auto-save", () => {
     const store = createCanvasStore(storage);
     store.getState().hydrate();
     store.getState().addNode("database", { x: 5, y: 7 });
-    expect(savedProject(storage).nodes).toEqual([expect.objectContaining({ kind: "database", x: 5, y: 7 })]);
+    expect(savedProject(storage).nodes).toEqual([expect.objectContaining({ kind: "database", x: 5, y: 7, service: null, plan: "free" })]);
   });
 
   it("backs up a corrupt save, starts fresh and shows a notice", () => {
@@ -66,7 +68,7 @@ describe("hydration and auto-save", () => {
     expect(storage.getItem(STORAGE_KEYS.backup)).toBe("{broken");
     expect(store.getState().nodes).toEqual([]);
     expect(store.getState().notice).toBe("reset-corrupt");
-    expect(savedProject(storage)).toEqual({ version: 1, nodes: [], edges: [] });
+    expect(savedProject(storage)).toEqual({ version: 2, nodes: [], edges: [], workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 } });
   });
 
   it("works with no storage at all", () => {
@@ -110,7 +112,37 @@ describe("editing", () => {
     const { store, storage } = hydratedStore();
     store.getState().onEdgesChange(new EdgeChangeset([{ type: "remove", id: "e" }]));
     store.getState().onNodesChange(new NodeChangeset([{ type: "remove", id: "b" }]));
-    expect(savedProject(storage)).toEqual({ version: 1, nodes: [saved.nodes[0]], edges: [] });
+    expect(savedProject(storage)).toEqual({ ...saved, nodes: [saved.nodes[0]], edges: [] });
+  });
+
+  it("picks a service and plan for a node and saves them", () => {
+    const { store, storage } = hydratedStore();
+    store.getState().setService("a", "vercel");
+    store.getState().setPlan("a", "paid");
+    expect(savedProject(storage).nodes[0]).toMatchObject({ service: "vercel", plan: "paid" });
+    // Picking another service starts it on the free plan again.
+    store.getState().setService("a", "cloudflare-pages");
+    expect(savedProject(storage).nodes[0]).toMatchObject({ service: "cloudflare-pages", plan: "free" });
+  });
+
+  it("saves workload changes", () => {
+    const { store, storage } = hydratedStore();
+    store.getState().setWorkload({ dau: 5_000 });
+    expect(savedProject(storage).workload).toEqual({ ...saved.workload, dau: 5_000 });
+  });
+
+  it("new nodes start unconfigured on the free plan", () => {
+    const { store } = hydratedStore();
+    store.getState().addNode("llm");
+    expect(store.getState().nodes[2].data).toMatchObject({ service: null, plan: "free" });
+  });
+
+  it("selects exactly one node, or none", () => {
+    const { store } = hydratedStore();
+    store.getState().selectNode("b");
+    expect(store.getState().nodes.map((n) => !!n.selected)).toEqual([false, true]);
+    store.getState().selectNode(null);
+    expect(store.getState().nodes.map((n) => !!n.selected)).toEqual([false, false]);
   });
 
   it("gives click-added nodes distinct ids and positions", () => {

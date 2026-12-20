@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  DAU_MAX,
+  DEFAULT_WORKLOAD,
   MAX_PROJECT_BYTES,
   NODE_KINDS,
   PROJECT_ID_ALPHABET,
@@ -9,29 +11,60 @@ import type { Project } from "@/shared/types";
 
 const MAX_LABEL_LENGTH = 60;
 const MAX_ELEMENT_ID_LENGTH = 64;
+const MAX_SERVICE_ID_LENGTH = 40;
 
 const elementId = z.string().min(1).max(MAX_ELEMENT_ID_LENGTH);
 
+const nodeV1 = z.strictObject({
+  id: elementId,
+  kind: z.enum(NODE_KINDS),
+  label: z.string().max(MAX_LABEL_LENGTH),
+  x: z.number(),
+  y: z.number(),
+});
+
+const nodeV2 = nodeV1.extend({
+  service: z.string().min(1).max(MAX_SERVICE_ID_LENGTH).nullable(),
+  plan: z.enum(["free", "paid"]),
+});
+
+const edgeSchema = z.strictObject({
+  id: elementId,
+  source: elementId,
+  target: elementId,
+});
+
+const amount = (max: number) => z.number().finite().min(0).max(max);
+
+const workloadSchema = z.strictObject({
+  dau: amount(DAU_MAX),
+  requestsPerUser: amount(100_000),
+  aiCallsPerUser: amount(10_000),
+  tokensIn: amount(2_000_000),
+  tokensOut: amount(2_000_000),
+});
+
+/** Version 1 (before the cost engine): no services or workload. Upgraded on read. */
+const projectV1 = z
+  .strictObject({ version: z.literal(1), nodes: z.array(nodeV1), edges: z.array(edgeSchema) })
+  .transform(
+    (p): Project => ({
+      version: 2,
+      nodes: p.nodes.map((n) => ({ ...n, service: null, plan: "free" })),
+      edges: p.edges,
+      workload: { ...DEFAULT_WORKLOAD },
+    }),
+  );
+
+const projectV2 = z.strictObject({
+  version: z.literal(2),
+  nodes: z.array(nodeV2),
+  edges: z.array(edgeSchema),
+  workload: workloadSchema,
+});
+
 const projectSchema = z
-  .strictObject({
-    version: z.literal(1),
-    nodes: z.array(
-      z.strictObject({
-        id: elementId,
-        kind: z.enum(NODE_KINDS),
-        label: z.string().max(MAX_LABEL_LENGTH),
-        x: z.number(),
-        y: z.number(),
-      }),
-    ),
-    edges: z.array(
-      z.strictObject({
-        id: elementId,
-        source: elementId,
-        target: elementId,
-      }),
-    ),
-  })
+  .union([projectV2, projectV1])
   .refine(
     (p) => new Set(p.nodes.map((n) => n.id)).size === p.nodes.length,
     "Node ids must be unique",
@@ -46,7 +79,7 @@ export type ProjectCheck =
   | { ok: false; reason: "invalid" | "too_large" };
 
 export function emptyProject(): Project {
-  return { version: 1, nodes: [], edges: [] };
+  return { version: 2, nodes: [], edges: [], workload: { ...DEFAULT_WORKLOAD } };
 }
 
 export function serializeProject(project: Project): string {

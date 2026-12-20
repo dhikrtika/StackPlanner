@@ -27,8 +27,8 @@ export function ShareButton({ onShare }: { onShare: ShareProject }) {
   const [copied, setCopied] = useState(false);
 
   const share = async () => {
-    const { nodes, edges } = store.getState();
-    const check = validateProject(flowToProject(nodes, edges));
+    const { nodes, edges, workload } = store.getState();
+    const check = validateProject(flowToProject(nodes, edges, workload));
     if (!check.ok) {
       setState({ status: "error", error: check.reason });
       return;
