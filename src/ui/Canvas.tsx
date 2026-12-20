@@ -7,6 +7,7 @@ import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { styleEdges } from "./edgeStyle";
 import { nodeTypes } from "./nodes/ShapeNode";
+import { BottleneckBanner } from "./panels/BottleneckBanner";
 import { useCanvas } from "./storeContext";
 
 const DELETE_KEYS = ["Backspace", "Delete"];
@@ -54,6 +55,7 @@ export function Canvas() {
       >
         <Controls showInteractive={false} />
       </ReactFlow>
+      <BottleneckBanner />
       {isHydrated && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
           <div className="max-w-sm rounded-xl border border-dashed border-zinc-300 bg-white/80 p-6 text-center">
