@@ -17,6 +17,7 @@ import { PencilIcon, UsersIcon } from "../icons";
 import { useCanvas } from "../storeContext";
 
 const TICKS = [100, 1_000, 10_000, 100_000, 1_000_000];
+const LABEL_CLEARANCE = 0.4;
 const THUMB = 16;
 
 /** Horizontal position on the slider track for a DAU, matching where the native thumb's centre sits. */
@@ -109,7 +110,7 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
         />
       </div>
       <div className="relative mt-1 h-3 font-mono text-[10px] text-zinc-400">
-        {TICKS.map((t) => (
+        {TICKS.filter((t) => !showMarker || Math.abs(Math.log10(t / breakingDau)) > LABEL_CLEARANCE).map((t) => (
           <span key={t} className="absolute -translate-x-1/2" style={{ left: trackLeft(t) }}>
             {formatDauShort(t)}
           </span>

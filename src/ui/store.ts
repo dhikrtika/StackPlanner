@@ -46,8 +46,17 @@ function newElementId(prefix: string): string {
 }
 
 /** Where a node added by clicking the palette goes: a loose diagonal so cards don't stack. */
+const GRID_COLUMNS = 3;
+const GRID_ROWS = 3;
+const GRID_STEP = { x: 240, y: 300 };
+
 function nextClickPosition(count: number): XYPosition {
-  return { x: 80 + (count % 6) * 40, y: 80 + (count % 6) * 40 + Math.floor(count / 6) * 160 };
+  const slot = count % (GRID_COLUMNS * GRID_ROWS);
+  const layer = Math.floor(count / (GRID_COLUMNS * GRID_ROWS));
+  return {
+    x: 40 + (slot % GRID_COLUMNS) * GRID_STEP.x + layer * 30,
+    y: 60 + Math.floor(slot / GRID_COLUMNS) * GRID_STEP.y + layer * 30,
+  };
 }
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {

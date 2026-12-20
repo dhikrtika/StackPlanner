@@ -145,6 +145,17 @@ describe("editing", () => {
     expect(store.getState().nodes.map((n) => !!n.selected)).toEqual([false, false]);
   });
 
+  it("places click-added nodes in a grid without overlap", () => {
+    const store = createCanvasStore(null);
+    for (let i = 0; i < 9; i++) store.getState().addNode("database");
+    const spots = store.getState().nodes.map((n) => n.position);
+    for (let i = 0; i < spots.length; i++)
+      for (let j = i + 1; j < spots.length; j++) {
+        const apart = Math.abs(spots[i].x - spots[j].x) >= 220 || Math.abs(spots[i].y - spots[j].y) >= 280;
+        expect(apart).toBe(true);
+      }
+  });
+
   it("gives click-added nodes distinct ids and positions", () => {
     const { store } = hydratedStore();
     store.getState().addNode("database");

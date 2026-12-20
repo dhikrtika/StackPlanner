@@ -5,7 +5,7 @@ Plain-English list of what users can do, where to find it, and what "working" lo
 | Feature | How to reach it | Working means |
 |---|---|---|
 | Home page | Open `/` | Shows the "StackPlanner" title, a one-line description and a "Start designing" button that opens `/app` |
-| Canvas builder | `/app` | Four building blocks (Frontend, Backend, Database, LLM) in the left palette; click one or drag it onto the canvas to add a block. Each kind has its own shape: browser window, server rack, cylinder, chip |
+| Canvas builder | `/app` | Four building blocks (Frontend, Backend, Database, LLM) in the left palette; click one (it lands in the next free spot of a grid) or drag it onto the canvas to add a block. Each kind has its own shape: browser window, server rack, cylinder, chip |
 | Pick a service | `/app`, "+ Pick a service" on a new block, or select a block and use "Service & plan" in the right panel | The block shows the service and plan (e.g. "Supabase · Free"), its busiest usage meter as a % of the limit, and its monthly cost. Only services for that block's kind are offered |
 | Free / paid plan | Right panel, Free / Pro toggle under the service | Switching changes the cost and limits right away. LLMs have no toggle: they are pay-per-token |
 | Usage status | Automatic on every block | Under 70% of the limit: grey bar. 70–100%: amber bar and warning triangle. Over 100%: red bar, red outline, "Runs out at ~X DAU". A free plan that is over its limit shows what the paid plan would cost |
