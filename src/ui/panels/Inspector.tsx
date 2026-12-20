@@ -47,6 +47,23 @@ function Row({ label, value, strong }: { label: ReactNode; value: string; strong
   );
 }
 
+/** Characters of 11px mono that fit on one line of the formula box. */
+const ROW_CHARS = 38;
+
+/** "Free tier: 500 MB · 460 MB over". When that is too long for one line, the right side drops the unit it shares with the limit. */
+function LimitRow({ plan, limit, gap, over }: { plan: PlanChoice; limit: string; gap: string; over: boolean }) {
+  const label = `${plan === "free" ? "Free tier" : "Plan"}: ${limit}`;
+  const amount = gap.replace(/^-/, "");
+  const full = `${amount} ${over ? "over" : "left"}`;
+  const unit = limit.slice(limit.lastIndexOf(" "));
+  const short = label.length + full.length + 2 > ROW_CHARS && amount.endsWith(unit) ? `${amount.slice(0, -unit.length)} ${over ? "over" : "left"}` : full;
+  return (
+    <div data-testid="limit-row">
+      <Row label={label} value={short} />
+    </div>
+  );
+}
+
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 function sourceHost(url: string): string {
@@ -186,10 +203,7 @@ function Formula({ result }: { result: NodeResult }) {
         <div key={m.id} className="flex flex-col gap-1">
           <p className="font-mono text-[11px] leading-4 text-zinc-600">{m.formula}</p>
           {m.limit !== null && (
-            <Row
-              label={`${result.plan === "free" ? "Free tier" : "Plan"}: ${formatQuantity(m.limit, m.unit)}`}
-              value={m.usage > m.limit ? `${formatQuantity(m.usage - m.limit, m.unit)} over` : `${formatQuantity(m.limit - m.usage, m.unit)} left`}
-            />
+            <LimitRow plan={result.plan} limit={formatQuantity(m.limit, m.unit)} gap={formatQuantity(m.usage - m.limit, m.unit)} over={m.usage > m.limit} />
           )}
         </div>
       ))}

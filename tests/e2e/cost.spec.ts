@@ -151,4 +151,13 @@ test("labels, counts and the bottleneck badge stay readable", async ({ page }) =
   const input = (await dauInput(page).boundingBox())!;
   const pencil = (await dauInput(page).locator("xpath=following-sibling::*[1]").boundingBox())!;
   expect(input.x + input.width).toBeLessThanOrEqual(pencil.x);
+
+  // The free-tier line in "Where this number comes from" stays on one line, even at 1M DAU.
+  for (const id of ["web", "api", "db", "cache"]) {
+    await page.locator(`.react-flow__node[data-id="${id}"]`).click({ position: { x: 100, y: 12 } });
+    const row = page.getByTestId("limit-row").first();
+    await expect(row).toBeVisible();
+    const height = await row.evaluate((el) => el.getBoundingClientRect().height);
+    expect(height, `${id}: limit row is one line`).toBeLessThan(20);
+  }
 });
