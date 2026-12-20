@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dauToSlider, formatCount, formatDauShort, formatPercent, formatUSD, roundAbout, sliderToDau } from "@/core/format";
+import { dauToSlider, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
 
 describe("formatUSD", () => {
   it("formats costs with two decimals", () => {
@@ -65,5 +65,22 @@ describe("log slider", () => {
     expect(sliderToDau(500, 100, 1_000_000)).toBe(10_000);
     expect(sliderToDau(1_000, 100, 1_000_000)).toBe(1_000_000);
     expect(sliderToDau(dauToSlider(5_000, 100, 1_000_000), 100, 1_000_000)).toBe(5_000);
+  });
+});
+
+describe("typed amounts", () => {
+  it.each([
+    ["5000", 5_000],
+    ["5,000", 5_000],
+    [" 5k ", 5_000],
+    ["1.2M", 1_200_000],
+    ["1e3", 1_000],
+    ["0", 0],
+  ])("parses %j as %s", (text, expected) => {
+    expect(parseAmount(text)).toBe(expected);
+  });
+
+  it.each(["", "abc", "-5", "5kk", "1.2.3", "k"])("rejects %j", (text) => {
+    expect(parseAmount(text)).toBeNull();
   });
 });

@@ -39,3 +39,12 @@ export const DEFAULT_WORKLOAD = {
 /** The DAU slider's log range. */
 export const DAU_MIN = 100;
 export const DAU_MAX = 1_000_000;
+
+/** Largest value accepted for each workload field (the project schema enforces the same limits). */
+export const WORKLOAD_MAX = {
+  dau: DAU_MAX,
+  requestsPerUser: 100_000,
+  aiCallsPerUser: 10_000,
+  tokensIn: 2_000_000,
+  tokensOut: 2_000_000,
+} as const;

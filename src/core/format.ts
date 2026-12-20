@@ -59,3 +59,15 @@ export function sliderToDau(position: number, min: number, max: number): number 
   return Math.min(max, Math.max(min, roundAbout(raw)));
 }
 
+/**
+ * Reads a number typed by the user: "5000", "5,000", "5k", "1.2M", "1e3".
+ * Returns null for anything else or a negative number; the caller clamps to its range.
+ */
+export function parseAmount(text: string): number | null {
+  const cleaned = text.trim().replace(/[,_\s]/g, "").toLowerCase();
+  const match = /^(\d+(?:\.\d+)?(?:e\d+)?)([km]?)$/.exec(cleaned);
+  if (!match) return null;
+  const multiplier = match[2] === "k" ? 1_000 : match[2] === "m" ? 1_000_000 : 1;
+  const value = Number(match[1]) * multiplier;
+  return Number.isFinite(value) ? value : null;
+}

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import {
-  DAU_MAX,
   DEFAULT_WORKLOAD,
   MAX_PROJECT_BYTES,
   NODE_KINDS,
   PROJECT_ID_ALPHABET,
   PROJECT_ID_LENGTH,
+  WORKLOAD_MAX,
 } from "@/shared/constants";
 import type { Project } from "@/shared/types";
 
@@ -37,11 +37,11 @@ const edgeSchema = z.strictObject({
 const amount = (max: number) => z.number().finite().min(0).max(max);
 
 const workloadSchema = z.strictObject({
-  dau: amount(DAU_MAX),
-  requestsPerUser: amount(100_000),
-  aiCallsPerUser: amount(10_000),
-  tokensIn: amount(2_000_000),
-  tokensOut: amount(2_000_000),
+  dau: amount(WORKLOAD_MAX.dau),
+  requestsPerUser: amount(WORKLOAD_MAX.requestsPerUser),
+  aiCallsPerUser: amount(WORKLOAD_MAX.aiCallsPerUser),
+  tokensIn: amount(WORKLOAD_MAX.tokensIn),
+  tokensOut: amount(WORKLOAD_MAX.tokensOut),
 });
 
 /** Version 1 (before the cost engine): no services or workload. Upgraded on read. */

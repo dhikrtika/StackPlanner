@@ -9,6 +9,7 @@ import { CostContext, useCanvasCost } from "./cost";
 import { NoticeBanner } from "./NoticeBanner";
 import { NodeActionsContext } from "./nodes/parts";
 import { Palette } from "./Palette";
+import { SimulationBar } from "./panels/SimulationBar";
 import { ShareButton } from "./ShareButton";
 import { createCanvasStore } from "./store";
 import { CanvasStoreContext, useCanvasStore } from "./storeContext";
@@ -52,6 +53,7 @@ function Workspace({ onShare }: { onShare: ShareProject }) {
               <Canvas />
             </main>
           </div>
+          <SimulationBar />
         </div>
       </NodeActionsContext.Provider>
     </CostContext.Provider>
