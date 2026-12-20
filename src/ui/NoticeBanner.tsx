@@ -18,10 +18,10 @@ export function NoticeBanner() {
   return (
     <div
       role="status"
-      className="flex items-center justify-between gap-4 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+      className="flex items-center justify-between gap-4 border-b border-zinc-200 bg-white px-4 py-2 text-[13px] text-zinc-900"
     >
       <span>{NOTICE_TEXT[notice]}</span>
-      <button type="button" onClick={dismiss} className="shrink-0 text-xs font-medium underline">
+      <button type="button" onClick={dismiss} className="shrink-0 text-xs font-medium text-zinc-600 underline hover:text-zinc-900">
         Dismiss
       </button>
     </div>

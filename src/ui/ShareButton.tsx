@@ -4,6 +4,7 @@ import { useState } from "react";
 import { validateProject } from "@/core/project";
 import type { ShareProject } from "@/shared/types";
 import { flowToProject } from "./flowMapping";
+import { ShareIcon } from "./icons";
 import { useCanvasStore } from "./storeContext";
 
 type ShareError = "too_large" | "invalid" | "server" | "network";
@@ -64,13 +65,14 @@ export function ShareButton({ onShare }: { onShare: ShareProject }) {
         type="button"
         onClick={share}
         disabled={state.status === "sharing"}
-        className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-60"
+        className="flex h-8 items-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-[13px] font-medium text-white hover:bg-zinc-700 disabled:opacity-60"
       >
+        <ShareIcon size={13} />
         {state.status === "sharing" ? "Sharing…" : "Share"}
       </button>
 
       {state.status === "done" && (
-        <div className="absolute right-0 top-12 z-10 w-80 rounded-xl border border-zinc-200 bg-white p-3 shadow-lg">
+        <div className="absolute right-0 top-10 z-20 w-80 rounded-lg border border-zinc-200 bg-white p-3 shadow-[0_1px_2px_rgba(24,24,27,.05)]">
           <p className="text-sm font-medium text-zinc-900">Read-only link ready</p>
           <div className="mt-2 flex gap-2">
             <input
@@ -101,9 +103,9 @@ export function ShareButton({ onShare }: { onShare: ShareProject }) {
       {state.status === "error" && (
         <div
           role="alert"
-          className="absolute right-0 top-12 z-10 w-80 rounded-xl border border-red-200 bg-red-50 p-3 shadow-lg"
+          className="absolute right-0 top-10 z-20 w-80 rounded-lg border border-zinc-200 bg-white p-3 shadow-[0_1px_2px_rgba(24,24,27,.05)]"
         >
-          <p className="text-sm text-red-800">{ERROR_TEXT[state.error]}</p>
+          <p className="text-[13px] text-red-600">{ERROR_TEXT[state.error]}</p>
           <div className="mt-2 flex gap-3">
             {canRetry && (
               <button type="button" onClick={share} className="text-xs font-medium text-red-900 underline">
