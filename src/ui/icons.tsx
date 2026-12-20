@@ -23,6 +23,12 @@ function Icon({ size = 14, children, ...rest }: IconProps & { children: ReactNod
   );
 }
 
+export const ChevronDownIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
 export const BrowserIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

@@ -9,7 +9,7 @@ import { NODE_KIND_META } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Workload } from "@/shared/types";
 import { planLine, useCost } from "../cost";
 import type { FlowNode } from "../flowMapping";
-import { CheckIcon, CloseIcon, ExternalIcon, FlameIcon, InfoIcon, KIND_ICONS, TriangleIcon, XCircleIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, FlameIcon, InfoIcon, KIND_ICONS, TriangleIcon, XCircleIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 
@@ -260,20 +260,23 @@ function NodeInspector({ node, result }: { node: FlowNode; result: NodeResult | 
 
       <section className="flex flex-col gap-2">
         <SectionLabel>Service &amp; plan</SectionLabel>
-        <select
-          id={SERVICE_SELECT_ID}
-          aria-label="Service"
-          value={service?.id ?? ""}
-          onChange={(e) => setService(node.id, e.target.value === "" ? null : e.target.value)}
-          className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-[13px] font-medium text-zinc-900 outline-none focus:border-zinc-900"
-        >
-          <option value="">Pick a service…</option>
-          {options.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+        <div className="relative">
+          <select
+            id={SERVICE_SELECT_ID}
+            aria-label="Service"
+            value={service?.id ?? ""}
+            onChange={(e) => setService(node.id, e.target.value === "" ? null : e.target.value)}
+            className="h-9 w-full appearance-none rounded-lg border border-zinc-200 bg-white pl-2.5 pr-8 text-[13px] font-medium text-zinc-900 outline-none focus:border-zinc-900"
+          >
+            <option value="">Pick a service…</option>
+            {options.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+        </div>
         {service && result && <PlanToggle service={service} plan={result.plan} onChange={(plan) => setPlan(node.id, plan)} />}
         {!service && (
           <p className="text-xs text-zinc-500">Pick the real service this block will run on to see its usage and monthly cost.</p>
@@ -305,8 +308,10 @@ function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; cost: Pr
           <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-zinc-500">Project summary</p>
           <h2 className="text-[15px] font-semibold text-zinc-900">Your stack</h2>
         </div>
-        <span className="font-mono text-[11px] text-zinc-400">
-          {configured.length} {configured.length === 1 ? "service" : "services"}
+        <span data-testid="summary-count" className="font-mono text-[11px] text-zinc-400">
+          {configured.length === cost.nodes.length
+            ? `${configured.length} ${configured.length === 1 ? "service" : "services"}`
+            : `${configured.length} of ${cost.nodes.length} configured`}
         </span>
       </header>
 

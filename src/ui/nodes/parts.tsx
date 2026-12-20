@@ -127,13 +127,18 @@ export function CostRow({ cost }: { cost: number }) {
   );
 }
 
+/** "Database" → "database", but an acronym such as "LLM" keeps its capitals. */
+function kindNoun(label: string): string {
+  return label === label.toUpperCase() ? label : label.toLowerCase();
+}
+
 export function Unconfigured({ nodeId, kind }: { nodeId: string; kind: NodeKind }) {
   const { pickService } = useContext(NodeActionsContext);
   return (
     <div className="flex flex-col gap-3">
       <div>
         <KindRow kind={kind} muted />
-        <p className="mt-1 text-sm font-semibold text-zinc-400">New {NODE_KIND_META[kind].label.toLowerCase()}</p>
+        <p className="mt-1 text-sm font-semibold text-zinc-400">New {kindNoun(NODE_KIND_META[kind].label)}</p>
       </div>
       {pickService && (
         <button

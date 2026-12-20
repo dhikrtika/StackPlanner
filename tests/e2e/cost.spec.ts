@@ -123,3 +123,32 @@ for (const [width, height] of [
     await page.screenshot({ path: `test-results/study-buddy-${width}.png` });
   });
 }
+
+test("labels, counts and the bottleneck badge stay readable", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Add LLM" }).click();
+  await page.getByRole("button", { name: "Add Database" }).click();
+  await expect(card(page, "llm")).toContainText("New LLM");
+  await expect(card(page, "database")).toContainText("New database");
+  await expect(page.getByTestId("summary-count")).toHaveText("0 of 2 configured");
+
+  // At 1M DAU with Supabase on Pro, Vercel's bandwidth is the bottleneck.
+  const stack = studyBuddy(1_000_000);
+  stack.nodes[2].plan = "paid";
+  await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), stack);
+  await page.reload();
+  await expect(page.getByTestId("summary-count")).toHaveText("5 services");
+  await expect(card(page, "frontend")).toHaveAttribute("data-bottleneck", "true");
+
+  const badge = (await card(page, "frontend").getByTestId("bottleneck-badge").boundingBox())!;
+  const urlBar = (await card(page, "frontend").getByText("vercel.app").locator("..").boundingBox())!;
+  expect(badge.y + badge.height, "badge sits above the URL bar").toBeLessThanOrEqual(urlBar.y);
+
+  await expect(dauInput(page)).toHaveValue("1,000,000");
+  const fitsInput = await dauInput(page).evaluate((el) => el.scrollWidth <= el.clientWidth);
+  expect(fitsInput, "1,000,000 fits in the DAU box").toBe(true);
+  const input = (await dauInput(page).boundingBox())!;
+  const pencil = (await dauInput(page).locator("xpath=following-sibling::*[1]").boundingBox())!;
+  expect(input.x + input.width).toBeLessThanOrEqual(pencil.x);
+});

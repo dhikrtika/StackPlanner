@@ -61,7 +61,7 @@ function BrowserShape({ props, result, tone, bottleneck }: ShapeProps) {
         unconfigured ? "bg-[#FAFAF8]" : `bg-white ${tone === "calm" ? NODE_SHADOW : ""}`
       }`}
     >
-      {bottleneck && <BottleneckBadge className="top-0 -translate-y-1/2" />}
+      {bottleneck && <BottleneckBadge className="-top-3.5" />}
       <div
         className={`flex h-[30px] items-center gap-2 rounded-t-[10px] px-3 ${
           unconfigured ? "border-b border-dashed border-zinc-300" : "border-b border-zinc-300 bg-zinc-100"
@@ -122,7 +122,7 @@ function RackShape({ props, result, tone, bottleneck }: ShapeProps) {
   const status = result.status;
   return (
     <div className={`relative w-[200px] rounded-[10px] border bg-zinc-100 p-1 ${TONE_RING[tone]} ${tone === "calm" ? NODE_SHADOW : ""}`}>
-      {bottleneck && <BottleneckBadge className="top-0 -translate-y-1/2" />}
+      {bottleneck && <BottleneckBadge className="-top-3.5" />}
       <div className="flex flex-col gap-[3px]">
         <Bay led={<Led color={LED_COLOR.none} />}>
           <span aria-hidden className="absolute right-[10px] top-[10px] flex gap-[3px]">
@@ -257,7 +257,7 @@ function ChipShape({ props, result, tone, bottleneck }: ShapeProps) {
           unconfigured ? "bg-[#FAFAF8]" : `bg-zinc-100 ${tone === "calm" ? NODE_SHADOW : ""}`
         }`}
       >
-        {bottleneck && <BottleneckBadge className="top-0 -translate-y-1/2" />}
+        {bottleneck && <BottleneckBadge className="-top-3.5" />}
         <div
           className={`relative rounded-[5px] border p-3 ${
             unconfigured ? "border-dashed border-zinc-300 bg-[#FAFAF8]" : "border-zinc-200 bg-white"

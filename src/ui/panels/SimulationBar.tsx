@@ -147,7 +147,7 @@ export function SimulationBar() {
         <span className="flex items-center gap-1.5 text-xs text-zinc-500">
           <UsersIcon size={12} /> Daily active users
         </span>
-        <label className="flex h-[30px] w-[96px] items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 focus-within:border-zinc-900">
+        <label className="flex h-[30px] w-[136px] items-center gap-1.5 rounded-md border border-zinc-300 bg-white pl-2 pr-2.5 focus-within:border-zinc-900">
           <AmountInput
             label="Daily active users"
             value={workload.dau}
