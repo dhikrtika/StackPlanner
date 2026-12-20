@@ -1,6 +1,18 @@
 /** The four building blocks a user can place on the canvas. */
 export type NodeKind = "frontend" | "backend" | "database" | "llm";
 
+/** Which plan of the chosen service a node is on. */
+export type PlanChoice = "free" | "paid";
+
+/** The traffic the simulation assumes: daily active users plus four per-user assumptions. */
+export interface Workload {
+  dau: number;
+  requestsPerUser: number;
+  aiCallsPerUser: number;
+  tokensIn: number;
+  tokensOut: number;
+}
+
 /** One box on the canvas, stored without any React Flow runtime fields. */
 export interface ProjectNode {
   id: string;
