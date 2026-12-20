@@ -6,13 +6,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Project } from "@/shared/types";
-import { nodeTypes } from "./CardNode";
+import { CostContext, useProjectCost } from "./cost";
+import { styleEdges } from "./edgeStyle";
+import { nodeTypes } from "./nodes/ShapeNode";
 import { projectToFlow } from "./flowMapping";
 import { queueImport } from "./store";
 
 export function SharedView({ project }: { project: Project }) {
   const router = useRouter();
-  const [{ nodes, edges }] = useState(() => projectToFlow(project));
+  const [{ nodes, edges, workload }] = useState(() => projectToFlow(project));
+  const [styledEdges] = useState(() => styleEdges(edges));
+  const cost = useProjectCost(nodes, workload);
   const [failed, setFailed] = useState(false);
 
   const duplicate = () => {
@@ -46,10 +50,11 @@ export function SharedView({ project }: { project: Project }) {
         </p>
       )}
       <main className="min-h-0 flex-1" data-testid="canvas">
+        <CostContext.Provider value={cost}>
         <ReactFlowProvider>
           <ReactFlow
             nodes={nodes}
-            edges={edges}
+            edges={styledEdges}
             nodeTypes={nodeTypes}
             nodesDraggable={false}
             nodesConnectable={false}
@@ -61,6 +66,7 @@ export function SharedView({ project }: { project: Project }) {
             <Controls showInteractive={false} />
           </ReactFlow>
         </ReactFlowProvider>
+        </CostContext.Provider>
       </main>
     </div>
   );

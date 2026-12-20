@@ -3,6 +3,7 @@ import { CATALOG } from "@/core/catalog";
 import {
   computeNode,
   computeProject,
+  formatQuantity,
   monthlyDrivers,
   statusFor,
   type Catalog,
@@ -186,6 +187,8 @@ describe("Study buddy at 5,000 DAU", () => {
 
   it("names the database as the bottleneck, breaking at about 3,700 DAU", () => {
     expect(result.bottleneck?.nodeId).toBe("db");
+    expect(result.alert).toBe(true);
+    expect(result.firstToBreak?.nodeId).toBe("db");
     expect(result.breakingDau).toBeCloseTo(5_000 / 1.34, 6);
     expect(Math.round(result.breakingDau! / 100) * 100).toBe(3_700);
   });
@@ -197,6 +200,12 @@ describe("Study buddy at 200 DAU", () => {
   it("costs $1.66, all of it AI", () => {
     expect(result.total.toFixed(2)).toBe("1.66");
     expect(byId(result, "ai").cost).toBeCloseTo(result.total, 9);
+  });
+
+  it("raises no alert, but still knows the database breaks first", () => {
+    expect(result.alert).toBe(false);
+    expect(result.firstToBreak?.nodeId).toBe("db");
+    expect(result.breakingDau).toBeCloseTo(5_000 / 1.34, 6);
   });
 
   it("keeps every capped node calm", () => {
@@ -254,7 +263,8 @@ describe("edge cases", () => {
     const result = computeProject(STUDY_BUDDY, workload(0), SAMPLE_CATALOG);
     expect(result.total).toBe(0);
     expect(result.bottleneck).toBeNull();
-    expect(byId(result, "db").breakingDau).toBeCloseTo(5_000 / 1.34, 6);
+    expect(result.firstToBreak?.nodeId).toBe("db");
+    expect(result.breakingDau).toBeCloseTo(5_000 / 1.34, 6);
   });
 
   it("the first node wins a tie for bottleneck", () => {
@@ -303,5 +313,19 @@ describe("real catalog", () => {
         expect(Number.isFinite(n.cost) && n.cost >= 0).toBe(true);
       }
     }
+  });
+});
+
+describe("quantities", () => {
+  it.each([
+    [670, "MB", "670 MB"],
+    [12_000, "MB", "12 GB"],
+    [2_500_000, "MB", "2.5 TB"],
+    [3_000_000, "requests", "3M requests"],
+    [5_184_000, "requests", "5.2M requests"],
+    [99_000, "commands", "99,000 commands"],
+    [0.5, "GB", "0.5 GB"],
+  ])("formatQuantity(%s, %s) = %s", (value, unit, expected) => {
+    expect(formatQuantity(value, unit)).toBe(expected);
   });
 });

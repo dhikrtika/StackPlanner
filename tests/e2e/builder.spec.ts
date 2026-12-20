@@ -43,12 +43,13 @@ test("add by click and drag, connect, delete, and keep it all after refresh", as
   await expect(edges(page)).toHaveCount(1);
 
   // Delete the backend card with the keyboard; its edge goes too.
-  await page.locator('[data-testid="canvas-card"][data-kind="backend"]').click();
+  // Click the card's top edge: its centre holds the "Pick a service" button.
+  await page.locator('[data-testid="canvas-card"][data-kind="backend"]').click({ position: { x: 100, y: 8 } });
   await page.keyboard.press("Delete");
   await expect(cards(page)).toHaveCount(2);
   await expect(edges(page)).toHaveCount(0);
 
-  await page.locator('[data-testid="canvas-card"][data-kind="database"]').click();
+  await page.locator('[data-testid="canvas-card"][data-kind="database"]').click({ position: { x: 100, y: 20 } });
   await page.keyboard.press("Backspace");
   await expect(cards(page)).toHaveCount(1);
 

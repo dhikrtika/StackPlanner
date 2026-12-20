@@ -88,11 +88,12 @@ export const CATALOG: Catalog = [
     name: "Render",
     kind: "backend",
     freePlan: "Free",
-    paidPlan: { name: "Paid instance", basePrice: 0 },
+    paidPlan: { name: "Paid", basePrice: 0 },
     meters: [
       {
         id: "capacity",
         label: "Server capacity",
+        runsOutOf: "server capacity",
         unit: "requests",
         driver: "requests",
         perDriver: 1,
@@ -104,7 +105,7 @@ export const CATALOG: Catalog = [
     ],
     sourceUrl: "https://render.com/pricing",
     checkedAt: CHECKED,
-    note: "750 free instance hours a month per workspace; free services sleep after 15 minutes without traffic. Paid = $7/month instances (0.5 CPU, 512 MB).",
+    note: "Free: 750 instance hours a month, sleeps after 15 min idle. Paid: $7/month per 0.5-CPU instance.",
   },
   {
     id: "vercel-functions",
@@ -116,6 +117,7 @@ export const CATALOG: Catalog = [
       {
         id: "invocations",
         label: "Function invocations",
+        runsOutOf: "free invocations",
         unit: "invocations",
         driver: "requests",
         perDriver: 1,
@@ -138,6 +140,7 @@ export const CATALOG: Catalog = [
       {
         id: "db-size",
         label: "Database size",
+        runsOutOf: "database space",
         unit: "MB",
         driver: "requests",
         perDriver: DB_STORED_KB_PER_REQUEST * KB_IN_MB,
@@ -158,7 +161,7 @@ export const CATALOG: Catalog = [
     ],
     sourceUrl: "https://supabase.com/pricing",
     checkedAt: CHECKED,
-    note: "Free projects pause after a week without activity. Pro includes 8 GB disk and 250 GB egress.",
+    note: "Free projects pause after a week idle. Pro includes 8 GB disk, 250 GB egress.",
   },
   {
     id: "neon",
@@ -180,6 +183,7 @@ export const CATALOG: Catalog = [
       {
         id: "compute",
         label: "Compute",
+        runsOutOf: "compute hours",
         unit: "CU-hours",
         driver: "requests",
         perDriver: 0.05 / 3_600,
@@ -202,6 +206,7 @@ export const CATALOG: Catalog = [
       {
         id: "commands",
         label: "Commands",
+        runsOutOf: "free commands",
         unit: "commands",
         driver: "requests",
         perDriver: 0.1,

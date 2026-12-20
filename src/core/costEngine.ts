@@ -21,6 +21,8 @@ export interface MeterDef {
   id: string;
   /** Plain-English name, e.g. "Bandwidth". */
   label: string;
+  /** What runs out, for sentences like "runs out of database space". Defaults to the label in lower case. */
+  runsOutOf?: string;
   unit: string;
   driver: Driver;
   /** Units of usage per driver item, e.g. 0.000015 GB per request. */
@@ -60,6 +62,7 @@ export interface MeterResult {
   id: string;
   label: string;
   unit: string;
+  runsOutOf: string;
   usage: number;
   /** The allowance usage is compared with on the current plan, or null if uncapped. */
   limit: number | null;
@@ -101,7 +104,10 @@ export interface ProjectResult {
   total: number;
   /** The node with the single highest percent (first one wins a tie), or null. */
   bottleneck: NodeResult | null;
-  /** The bottleneck's breaking DAU. */
+  /** True when the bottleneck is at 70% or more, so it deserves the badge and banner. */
+  alert: boolean;
+  /** The node that breaks first as DAU grows (lowest breaking DAU), even at today's low traffic. */
+  firstToBreak: NodeResult | null;
   breakingDau: number | null;
 }
 
@@ -150,7 +156,26 @@ export function meterFormula(m: MeterDef, w: Workload, usage: number): string {
   if (m.driver === "tokensIn") steps.push(`${count.format(w.tokensIn)} ${DRIVER_NAMES.tokensIn}`);
   if (m.driver === "tokensOut") steps.push(`${count.format(w.tokensOut)} ${DRIVER_NAMES.tokensOut}`);
   if (m.perDriver !== 1) steps.push(`${amount.format(m.perDriver)} ${m.unit}`);
-  return `${steps.join(" × ")} = ${formatAmount(usage)} ${m.unit}`;
+  return `${steps.join(" × ")} = ${formatQuantity(usage, m.unit)}`;
+}
+
+const BIGGER_UNIT: Record<string, string> = { MB: "GB", GB: "TB" };
+
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/**
+ * Amount plus unit, short enough for a 320px panel: bytes step MB→GB→TB past 1,000
+ * ("12 GB"), and other counts of 100,000 or more go compact ("60M requests").
+ */
+export function formatQuantity(value: number, unit: string): string {
+  let v = value;
+  let u = unit;
+  while (BIGGER_UNIT[u] && Math.abs(v) >= 1_000) {
+    v /= 1_000;
+    u = BIGGER_UNIT[u];
+  }
+  const shown = !BIGGER_UNIT[unit] && Math.abs(v) >= 100_000 ? compact.format(v) : formatAmount(v);
+  return `${shown} ${u}`;
 }
 
 /** A readable amount: whole numbers with separators, small numbers with 3 significant digits. */
@@ -198,6 +223,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
       id: m.id,
       label: m.label,
       unit: m.unit,
+      runsOutOf: m.runsOutOf ?? m.label.toLowerCase(),
       usage,
       limit,
       percent: unlimited ? 0 : limit === null ? null : (usage / limit) * 100,
@@ -235,10 +261,17 @@ export function computeProject(nodes: readonly NodeInput[], workload: Workload, 
     if (r.percent === null || r.percent <= 0) continue;
     if (!bottleneck || r.percent > (bottleneck.percent ?? -1)) bottleneck = r;
   }
+  let firstToBreak: NodeResult | null = null;
+  for (const r of results) {
+    if (r.breakingDau === null) continue;
+    if (!firstToBreak || r.breakingDau < (firstToBreak.breakingDau ?? Infinity)) firstToBreak = r;
+  }
   return {
     nodes: results,
     total: results.reduce((sum, r) => sum + r.cost, 0),
     bottleneck,
-    breakingDau: bottleneck?.breakingDau ?? null,
+    alert: bottleneck !== null && bottleneck.status !== "calm",
+    firstToBreak,
+    breakingDau: firstToBreak?.breakingDau ?? null,
   };
 }

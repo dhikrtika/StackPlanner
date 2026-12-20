@@ -2,14 +2,16 @@
 
 import { ReactFlowProvider } from "@xyflow/react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ShareProject } from "@/shared/types";
 import { Canvas } from "./Canvas";
+import { CostContext, useCanvasCost } from "./cost";
 import { NoticeBanner } from "./NoticeBanner";
+import { NodeActionsContext } from "./nodes/parts";
 import { Palette } from "./Palette";
 import { ShareButton } from "./ShareButton";
 import { createCanvasStore } from "./store";
-import { CanvasStoreContext } from "./storeContext";
+import { CanvasStoreContext, useCanvasStore } from "./storeContext";
 
 export function Builder({ onShare }: { onShare: ShareProject }) {
   const [store] = useState(() => createCanvasStore());
@@ -22,6 +24,20 @@ export function Builder({ onShare }: { onShare: ShareProject }) {
   return (
     <CanvasStoreContext.Provider value={store}>
       <ReactFlowProvider>
+        <Workspace onShare={onShare} />
+      </ReactFlowProvider>
+    </CanvasStoreContext.Provider>
+  );
+}
+
+function Workspace({ onShare }: { onShare: ShareProject }) {
+  const store = useCanvasStore();
+  const cost = useCanvasCost();
+  const actions = useMemo(() => ({ pickService: (nodeId: string) => store.getState().selectNode(nodeId) }), [store]);
+
+  return (
+    <CostContext.Provider value={cost}>
+      <NodeActionsContext.Provider value={actions}>
         <div className="flex h-dvh flex-col">
           <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4">
             <Link href="/" className="font-semibold tracking-tight text-zinc-900">
@@ -37,7 +53,7 @@ export function Builder({ onShare }: { onShare: ShareProject }) {
             </main>
           </div>
         </div>
-      </ReactFlowProvider>
-    </CanvasStoreContext.Provider>
+      </NodeActionsContext.Provider>
+    </CostContext.Provider>
   );
 }
