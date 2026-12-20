@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { CATALOG } from "@/core/catalog";
-import { formatQuantity, monthlyDrivers, type NodeResult, type ProjectResult, type ServiceDef } from "@/core/costEngine";
+import { formatQuantity, monthlyDrivers, statusFor, type NodeResult, type ProjectResult, type ServiceDef } from "@/core/costEngine";
 import { formatCount, formatDauShort, formatUSD, roundAbout } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Workload } from "@/shared/types";
@@ -144,7 +144,7 @@ function Meters({ result, dau }: { result: NodeResult; dau: number }) {
         {result.plan === "free" ? "Usage vs free tier" : "Usage vs plan"}
       </SectionLabel>
       {capped.map((m) => {
-        const status = m.percent === null ? "none" : m === result.limitingMeter ? result.status : statusOf(m.percent);
+        const status = m.percent === null ? "none" : m === result.limitingMeter ? result.status : statusFor(m.percent);
         const main = m === result.limitingMeter || capped.length === 1;
         const usage = (
           <span className={`font-medium ${status === "none" ? "text-zinc-900" : STATUS_STYLE[status].text}`}>
@@ -181,10 +181,6 @@ function Meters({ result, dau }: { result: NodeResult; dau: number }) {
       })}
     </section>
   );
-}
-
-function statusOf(percent: number) {
-  return percent > 100 ? "over" : percent >= 70 ? "warn" : "calm";
 }
 
 /** "Where this number comes from": usage chain, limit, and how the monthly cost is built. */
