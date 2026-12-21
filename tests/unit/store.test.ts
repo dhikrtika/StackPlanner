@@ -66,6 +66,7 @@ describe("hydration and auto-save", () => {
     const store = createCanvasStore(storage);
     store.getState().hydrate();
     expect(storage.getItem(STORAGE_KEYS.backup)).toBe("{broken");
+    expect(storage.getItem(STORAGE_KEYS.corruptRecovery)).toBe("1");
     expect(store.getState().nodes).toEqual([]);
     expect(store.getState().notice).toBe("reset-corrupt");
     expect(savedProject(storage)).toEqual({ version: 2, nodes: [], edges: [], workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 } });
