@@ -7,6 +7,7 @@ import {
 import { useLayoutEffect, useMemo, useState } from "react";
 import { BREAKPOINT, fitCards, minimumZoom, NORMAL, SMALL } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
+import { CardTooltip } from "./nodes/CardTooltip";
 import { nodeTypes } from "./nodes/ShapeNode";
 
 // React Flow measures handles at their outer rims. Draw to the centers instead,
@@ -37,6 +38,21 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
   const width = useViewportStore(s => s.width);
   const height = useViewportStore(s => s.height);
   const { setViewport, zoomTo } = useReactFlow();
+  const [hover, setHover] = useState<HTMLElement | null>(null);
+  const [focus, setFocus] = useState<HTMLElement | null>(null);
+  const anchor = hover ?? focus;
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setHover(null);
+        setFocus(null);
+      }
+    }
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [anchor]);
+
   const [settled, setSettled] = useState(nodes);
   if (nodes !== settled && !nodes.some(n => n.dragging)) setSettled(nodes);
   const points = useMemo(() => settled.map(n => n.position), [settled]);
@@ -64,6 +80,18 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     <ReactFlow<FlowNode, BuiltInEdge>
       {...props}
       nodes={displayed}
+      onPointerOver={event => {
+        const node = (event.target as Element).closest<HTMLElement>(".react-flow__node");
+        if (event.relatedTarget instanceof Node && node?.contains(event.relatedTarget)) return;
+        setHover(node);
+      }}
+      onPointerLeave={() => setHover(null)}
+      onFocusCapture={event => {
+        const node = event.target.closest<HTMLElement>(".react-flow__node:focus-visible");
+        if (node) setHover(null);
+        setFocus(node);
+      }}
+      onBlurCapture={() => setFocus(null)}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       minZoom={minZoom}
@@ -71,6 +99,7 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
       forceColorMode="light"
       style={{ backgroundColor: "var(--color-canvas)" }}
     >
+      {anchor && nodes.some(n => n.id === anchor.dataset.id) && <CardTooltip anchor={anchor} />}
       <Controls showInteractive={false} showFitView={false} orientation={fitted?.horizontal ? "horizontal" : "vertical"}>
         <ControlButton className="react-flow__controls-fitview" title="Fit View" aria-label="Fit View" onClick={fit}>
           <svg viewBox="0 0 16 16" aria-hidden>

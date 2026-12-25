@@ -46,12 +46,12 @@ export function summaryLine({ status, plan, service }: NodeResult): string {
 }
 
 /** "Supabase · Free", "Gemini 3.8 Flash · Paid", or "Supabase · needs Pro" when a free plan is over its limit. */
-export function planLine(result: NodeResult, overHint = false): string {
+export function planLine(result: NodeResult, overHint = false, separator = " · "): string {
   const service = result.service;
   if (!service) return "";
   if (result.plan === "free") {
-    if (overHint && result.status === "over") return `${service.name} · needs ${service.paidPlan.name}`;
-    return `${service.name} · ${service.freePlan ?? "Free"}`;
+    if (overHint && result.status === "over") return `${service.name}${separator}needs ${service.paidPlan.name}`;
+    return `${service.name}${separator}${service.freePlan ?? "Free"}`;
   }
-  return `${service.name} · ${service.paidPlan.name}`;
+  return `${service.name}${separator}${service.paidPlan.name}`;
 }

@@ -56,7 +56,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
       data-bottleneck={(cost.alert && cost.bottleneck?.nodeId === id) || undefined}
       role="img"
       aria-label={description(`${name}, ${kindName(data.componentKind)}`, result)}
-      className={`relative origin-top-left rounded bg-surface ${color}`}
+      className={`pointer-events-auto relative origin-top-left rounded bg-surface ${color}`}
       style={{ width, height, transform: `scale(${1 / zoom})` }}
     >
       <div aria-hidden className={`flex h-full items-center overflow-hidden rounded ${small ? "gap-[7px] pl-[8px]" : "gap-[9px] pl-[11px]"}`}>

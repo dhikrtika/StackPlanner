@@ -1,27 +1,29 @@
 "use client";
 
 import { formatCount, roundAbout } from "@/core/format";
-import { useCost } from "../cost";
+import { kindName } from "../nodes/KindIcon";
+import { useCanvas } from "../storeContext";
+import { planLine, useCost } from "../cost";
 import { FlameIcon } from "../icons";
 
-/** "Supabase Free runs out of database space first, at about 3,700 DAU." Shown only while something is at 70%+. */
 export function BottleneckBanner() {
   const { alert, bottleneck } = useCost();
-  if (!alert || !bottleneck?.service || !bottleneck.limitingMeter || bottleneck.breakingDau === null) return null;
-  const s = bottleneck.service;
-  const plan = bottleneck.plan === "free" ? (s.freePlan ?? "Free") : s.paidPlan.name;
+  const data = useCanvas(s => s.nodes.find(n => n.id === bottleneck?.nodeId)?.data);
+  if (!data || !alert || !bottleneck?.service || !bottleneck.limitingMeter || bottleneck.breakingDau === null) return null;
+  const chars = Array.from(data.label || kindName(data.componentKind));
+  const name = chars.length > 30 ? chars.slice(0, 30).join("") + "…" : chars.join("");
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
       <p
         role="status"
         data-testid="bottleneck-banner"
-        className="flex items-center gap-2 rounded border border-line bg-surface px-3 py-1.5 text-body text-ink"
+        className="flex min-w-0 items-center gap-2 rounded border border-line bg-surface px-3 py-1.5 text-body text-ink"
       >
         <FlameIcon size={13} className="shrink-0 text-ink" />
-        <span>
-          {s.name} {plan} runs out of {bottleneck.limitingMeter.runsOutOf} first, at about{" "}
+        <span className="wrap-anywhere">
+          {name} ({planLine(bottleneck, false, " ")}) runs out of {bottleneck.limitingMeter.runsOutOf} first, at about{" "}
           <span className="tabular-nums text-xs font-medium text-ink">
-            {formatCount(roundAbout(bottleneck.breakingDau))} DAU
+            {formatCount(roundAbout(bottleneck.breakingDau))} DAU.
           </span>
         </span>
       </p>

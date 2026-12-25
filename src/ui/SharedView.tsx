@@ -55,6 +55,7 @@ export function SharedView({ project }: { project: Project }) {
             <CardFlow
               nodes={nodes}
               edges={styledEdges}
+              nodesFocusable
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}
