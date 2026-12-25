@@ -22,6 +22,7 @@ export const STORAGE_KEYS = {
   project: "stackplanner:project",
   backup: "stackplanner:project-backup",
   pendingImport: "stackplanner:pending-import",
+  corruptRecovery: "stackplanner:corrupt-recovery",
 } as const;
 
 /** MIME type used when dragging a palette item onto the canvas. */

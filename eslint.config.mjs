@@ -33,7 +33,16 @@ const eslintConfig = defineConfig([
   },
   {
     files: ["src/ui/**"],
-    rules: { "no-restricted-imports": ["error", { patterns: [noDb, noApp] }] },
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [noDb, noApp] }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "BinaryExpression[operator=/^[<>]=?$/] > Literal:matches([value=70], [value=100], [value=0.7])",
+          message: "Usage thresholds live in src/core/costEngine.ts: use statusFor() instead of comparing to 70 or 100 here.",
+        },
+      ],
+    },
   },
   {
     files: ["src/core/**"],

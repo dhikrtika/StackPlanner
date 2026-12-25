@@ -161,3 +161,20 @@ test("labels, counts and the bottleneck badge stay readable", async ({ page }) =
     expect(height, `${id}: limit row is one line`).toBeLessThan(20);
   }
 });
+
+test("clicking a row in Cost by service opens that block", async ({ page }) => {
+  await page.goto("/app");
+  await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), studyBuddy(5_000));
+  await page.reload();
+  const inspector = page.getByTestId("inspector");
+  await expect(inspector).toContainText("Project summary");
+
+  await inspector.getByRole("button", { name: /Postgres/ }).click();
+  await expect(inspector.getByRole("heading", { name: "Postgres" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Service" })).toHaveValue("supabase");
+  await expect(page.locator('.react-flow__node[data-id="db"]')).toHaveClass(/selected/);
+
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(inspector).toContainText("Project summary");
+  await expect(page.locator('.react-flow__node[data-id="db"]')).not.toHaveClass(/selected/);
+});

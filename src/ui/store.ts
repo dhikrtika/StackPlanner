@@ -83,6 +83,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           storage.removeItem(STORAGE_KEYS.pendingImport);
           const imported = parseProject(pending);
           if (imported.ok) {
+            storage.removeItem(STORAGE_KEYS.corruptRecovery);
             load(imported.project);
             set({ isHydrated: true, notice: "imported" });
             return;
@@ -90,19 +91,21 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         }
         if (get().isHydrated) return;
 
+        const recovered = storage.getItem(STORAGE_KEYS.corruptRecovery) !== null;
         const saved = storage.getItem(STORAGE_KEYS.project);
         if (saved === null) {
-          set({ isHydrated: true });
+          set({ isHydrated: true, notice: recovered ? "reset-corrupt" : null });
           return;
         }
         const result = parseProject(saved);
         if (result.ok) {
           lastSaved = saved;
           load(result.project);
-          set({ isHydrated: true });
+          set({ isHydrated: true, notice: recovered ? "reset-corrupt" : null });
           return;
         }
         storage.setItem(STORAGE_KEYS.backup, saved);
+        storage.setItem(STORAGE_KEYS.corruptRecovery, "1");
         storage.removeItem(STORAGE_KEYS.project);
         load(emptyProject());
         set({ isHydrated: true, notice: "reset-corrupt" });
@@ -146,7 +149,10 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           edges: get().edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
         }),
 
-      dismissNotice: () => set({ notice: null }),
+      dismissNotice: () => {
+        if (storage) storage.removeItem(STORAGE_KEYS.corruptRecovery);
+        set({ notice: null });
+      },
     };
   });
 

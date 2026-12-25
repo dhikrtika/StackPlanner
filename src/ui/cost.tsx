@@ -29,10 +29,6 @@ export function useCost(): ProjectResult {
   return useContext(CostContext);
 }
 
-export function useNodeCost(nodeId: string): NodeResult | null {
-  return useCost().nodes.find((n) => n.nodeId === nodeId) ?? null;
-}
-
 /** "Supabase · Free", "Gemini 3.8 Flash · Paid", or "Supabase · needs Pro" when a free plan is over its limit. */
 export function planLine(result: NodeResult, overHint = false): string {
   const service = result.service;
