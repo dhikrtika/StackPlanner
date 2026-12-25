@@ -30,6 +30,10 @@ async function readData(id: string) {
   return data;
 }
 
+/** Calls the function directly, to send data the app itself would never send. */
+const createRaw = (id: string, data: unknown) =>
+  anon.rpc("create_project", { project_id: id, project_data: data, project_version: 2 });
+
 let sharedId = "";
 
 beforeAll(async () => {
@@ -70,10 +74,33 @@ describe("anon cannot read the table directly", () => {
   });
 });
 
+describe("anon cannot insert into the table directly", () => {
+  it("rejects a single row", async () => {
+    const { error } = await anon.from("projects").insert({ id: generateProjectId(), data: project, version: 2 });
+    expect(error?.code).toBe("42501");
+  });
+
+  it("gives a bulk insert the same answer whether or not one of the ids exists", async () => {
+    for (const id of [sharedId, generateProjectId()]) {
+      const { error } = await anon.from("projects").insert([
+        { id, data: project },
+        { id: "bad", data: project },
+      ]);
+      expect(error?.code).toBe("42501");
+    }
+  });
+});
+
 describe("anon cannot change or remove", () => {
   it("UPDATE is refused and leaves the canvas unchanged (verified by reading it again)", async () => {
     const { error } = await anon.from("projects").update({ version: 99, data: { hacked: true } }).eq("id", sharedId);
     expect(error?.code).toBe("42501");
+    expect(await readData(sharedId)).toEqual([{ data: project }]);
+  });
+
+  it("creating with a taken id is refused and leaves the canvas unchanged", async () => {
+    const { error } = await createRaw(sharedId, { hacked: true });
+    expect(error?.code).toBe("23505");
     expect(await readData(sharedId)).toEqual([{ data: project }]);
   });
 
@@ -88,7 +115,7 @@ describe("database checks", () => {
   it("rejects data over 100 KB", async () => {
     // {"pad": "xxx…"} prints as 11 bytes plus the padding.
     const pad = "x".repeat(MAX_PROJECT_BYTES - 11 + 1);
-    const { error } = await anon.from("projects").insert({ id: generateProjectId(), data: { pad } });
+    const { error } = await createRaw(generateProjectId(), { pad });
     expect(error?.code).toBe("23514");
   });
 
@@ -113,7 +140,7 @@ describe("database checks", () => {
 
   it("rejects malformed ids", async () => {
     for (const id of ["short", "has-dash", "toolong123"]) {
-      const { error } = await anon.from("projects").insert({ id, data: project });
+      const { error } = await createRaw(id, project);
       expect(error?.code).toBe("23514");
     }
   });

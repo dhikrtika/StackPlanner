@@ -9,7 +9,7 @@ let client: SupabaseClient | null = null;
 
 /**
  * Created on first use, not at import, so `next build` works without env vars.
- * Uses the public anon key on purpose: row level security decides what is allowed.
+ * Uses the public anon key on purpose: the database decides what it may do.
  */
 function supabase(): SupabaseClient {
   if (client) return client;
@@ -26,7 +26,11 @@ function supabase(): SupabaseClient {
 export async function createProject(project: Project, makeId: () => string = generateProjectId): Promise<ShareResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const id = makeId();
-    const { error } = await supabase().from("projects").insert({ id, data: project, version: project.version });
+    const { error } = await supabase().rpc("create_project", {
+      project_id: id,
+      project_data: project,
+      project_version: project.version,
+    });
     if (!error) return { ok: true, id };
     if (error.code === UNIQUE_VIOLATION) continue;
     if (error.code === CHECK_VIOLATION) return { ok: false, reason: "too_large" };
