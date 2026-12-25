@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dauToSlider, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
+import { dauToSlider, formatCost, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
 
 describe("formatUSD", () => {
   it("formats costs with two decimals", () => {
@@ -11,6 +11,43 @@ describe("formatUSD", () => {
   it("rejects negative or invalid amounts", () => {
     expect(() => formatUSD(-1)).toThrow(RangeError);
     expect(() => formatUSD(Number.NaN)).toThrow(RangeError);
+  });
+});
+
+describe("formatCost", () => {
+  it.each([
+    [0, "$0.00"],
+    [310.5, "$310.50"],
+    [3_105, "$3,105.00"],
+    [999_999, "$999,999.00"],
+    [999_999.99, "$999,999.99"],
+  ])("keeps %s in full with cents", (cost, expected) => {
+    expect(formatCost(cost)).toBe(expected);
+    expect(formatCost(cost)).toBe(formatUSD(cost));
+  });
+
+  it.each([
+    [1_000_000, "$1M"],
+    [1_004_999, "$1M"],
+    [1_005_001, "$1.01M"],
+    [1_234_567, "$1.23M"],
+    [999_994_999, "$999.99M"],
+    [999_995_001, "$1B"],
+    [999_999_999.99, "$1B"],
+    [1_000_000_000, "$1B"],
+    [999_994_999_999, "$999.99B"],
+    [999_995_000_001, "$1T"],
+    [1_000_000_000_000, "$1T"],
+    [2_700_000_000_000, "$2.7T"],
+    [5_400_000_000_000, "$5.4T"],
+    [4_320_000_000_000_000, "$4,320T"],
+  ])("shortens %s to %s", (cost, expected) => {
+    expect(formatCost(cost)).toBe(expected);
+  });
+
+  it("rejects negative or invalid amounts", () => {
+    expect(() => formatCost(-1)).toThrow(RangeError);
+    expect(() => formatCost(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
 });
 

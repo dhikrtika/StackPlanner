@@ -132,6 +132,12 @@ function paidMeterCost(billing: PaidBilling, usage: number): number {
   return Math.max(1, Math.ceil(usage / billing.per)) * billing.price;
 }
 
+/** True when using more of the meter can raise the bill; false when the base price covers any amount. */
+export function chargesByUse(billing: PaidBilling): boolean {
+  if (billing.price === 0) return false;
+  return billing.type === "instances" || Number.isFinite(billing.included);
+}
+
 function paidLimit(billing: PaidBilling): number | null {
   if (billing.type === "metered") return billing.included > 0 && Number.isFinite(billing.included) ? billing.included : null;
   return null;

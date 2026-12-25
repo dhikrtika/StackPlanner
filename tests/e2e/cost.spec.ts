@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { CATALOG } from "../../src/core/catalog";
+import { WORKLOAD_MAX } from "../../src/shared/constants";
 
 const card = (page: Page, kind: string) => page.locator(`[data-testid="canvas-card"][data-kind="${kind}"]`);
 const total = (page: Page) => page.getByTestId("total-cost");
@@ -177,4 +179,158 @@ test("clicking a row in Cost by service opens that block", async ({ page }) => {
   await page.getByRole("button", { name: "Close" }).click();
   await expect(inspector).toContainText("Project summary");
   await expect(page.locator('.react-flow__node[data-id="db"]')).not.toHaveClass(/selected/);
+});
+
+/** Every catalog service on its paid plan, at the largest inputs the app accepts. */
+const largestStack = {
+  version: 2,
+  nodes: CATALOG.map((s, i) => ({
+    id: s.id,
+    kind: s.kind,
+    label: s.name,
+    x: 20 + (i % 3) * 225,
+    y: 60 + Math.floor(i / 3) * 210,
+    service: s.id,
+    plan: "paid",
+  })),
+  edges: [],
+  workload: WORKLOAD_MAX,
+};
+
+/** Text in `container` that pokes out past its inner edges. Leaves out source links and text shortened with "…" on purpose. */
+const textOutside = (container: Locator) =>
+  container.evaluate((root) => {
+    const style = getComputedStyle(root);
+    const box = root.getBoundingClientRect();
+    const left = box.left + parseFloat(style.paddingLeft);
+    const right = box.right - parseFloat(style.paddingRight);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const outside: string[] = [];
+    while (walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      const parent = walker.currentNode.parentElement!;
+      if (parent.closest("a, select, .truncate")) continue;
+      for (const r of range.getClientRects()) {
+        if (r.left < left - 0.5 || r.right > right + 0.5) outside.push(walker.currentNode.textContent ?? "");
+      }
+    }
+    return outside;
+  });
+
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 800],
+]) {
+  test(`the largest inputs and costs fit at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/app");
+    await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), largestStack);
+    await page.reload();
+    await expect(page.getByTestId("canvas-card")).toHaveCount(CATALOG.length);
+    await page.screenshot({ path: `test-results/largest-${width}.png` });
+
+    // Bottom bar: whole numbers in the boxes, one row, nothing touching or leaving the window.
+    for (const [name, value] of [
+      ["req/user/day", "100,000"],
+      ["AI calls/user", "10,000"],
+      ["tokens in", "2,000,000"],
+      ["tokens out", "2,000,000"],
+    ]) {
+      const box = page.getByRole("textbox", { name });
+      await expect(box).toHaveValue(value);
+      const { scroll, client } = await box.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect.soft(scroll, `${name} shows ${value} in full`).toBeLessThanOrEqual(client);
+    }
+    const bar = page.getByRole("contentinfo", { name: "Simulation" });
+    const spans = await bar.evaluate((footer) => {
+      const rows = [footer, footer.querySelector("div:has(> label + label)")!];
+      return rows.map((row) => [...row.children].map((c) => c.getBoundingClientRect()).map((r) => [r.left, r.right]));
+    });
+    for (const row of spans) {
+      for (let i = 1; i < row.length; i++) expect.soft(row[i][0], "bar items don't overlap").toBeGreaterThanOrEqual(row[i - 1][1]);
+      expect.soft(row[row.length - 1][1], "the bar ends inside the window").toBeLessThanOrEqual(width - 20);
+    }
+    expect.soft(await textOutside(bar)).toEqual([]);
+    for (const text of ["req/user/day", "AI calls/user", "tokens in", "tokens out", "Total per month"]) {
+      expect.soft((await bar.getByText(text, { exact: true }).boundingBox())!.height, `${text} is one line`).toBeLessThan(20);
+    }
+    expect.soft((await total(page).boundingBox())!.height, "the total is one line").toBeLessThan(40);
+
+    // Cards and the side panel.
+    const inspector = page.getByTestId("inspector");
+    const panelFits = async (what: string) => {
+      expect.soft(await textOutside(inspector), `${what}: text inside the panel`).toEqual([]);
+      for (const section of await inspector.locator("section").all()) {
+        expect.soft(await textOutside(section), `${what}: text inside its box`).toEqual([]);
+      }
+    };
+    await panelFits("summary");
+    for (const s of CATALOG) {
+      const node = page.locator(`.react-flow__node[data-id="${s.id}"]`);
+      const row = node.getByTestId("node-cost").locator("..");
+      expect.soft(await textOutside(row), `${s.name} card`).toEqual([]);
+      await inspector.getByRole("button", { name: s.name }).first().click();
+      await expect(inspector.getByRole("heading", { name: s.name, exact: true })).toBeVisible();
+      await panelFits(s.name);
+      if (s.id === "gemini-flash") await page.screenshot({ path: `test-results/largest-gemini-${width}.png` });
+      await page.getByRole("button", { name: "Close" }).click();
+    }
+  });
+}
+
+test("a very large cost is shortened everywhere, with the exact amount in its title", async ({ page }) => {
+  await page.goto("/app");
+  const project = { ...largestStack, nodes: largestStack.nodes.filter((n) => n.id === "gemini-flash") };
+  await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+  await page.reload();
+
+  // 1M DAU × 10,000 calls × 30 days × 2M tokens = 600,000T tokens each way: × $1.50/M in + × $7.50/M out.
+  const exact = "$5,400,000,000,000.00";
+  for (const cost of [total(page), page.getByTestId("summary-total"), page.getByTestId("node-cost")]) {
+    await expect(cost).toHaveText("$5.4T");
+    await expect(cost.getByTitle(exact)).toBeVisible();
+  }
+
+  const inspector = page.getByTestId("inspector");
+  await inspector.getByRole("button", { name: /Gemini/ }).click();
+  await expect(page.getByTestId("node-summary").getByTitle(exact)).toHaveText("$5.4T");
+  const formula = page.getByLabel("Where this number comes from");
+  await expect(formula.getByTitle("$900,000,000,000.00")).toHaveText("$900B");
+  await expect(formula.getByTitle("$4,500,000,000,000.00")).toHaveText("$4.5T");
+  await expect(formula.getByTitle(exact)).toHaveText("$5.4T");
+
+  // 1M DAU × 100,000 requests × 30 days × $0.60/M = $1.8M. The $20 credit offsets the Pro fee.
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await card(page, "backend").getByRole("button", { name: "Pick a service" }).click();
+  await page.getByRole("combobox", { name: "Service" }).selectOption("vercel-functions");
+  await page.getByRole("radio", { name: /Pro/ }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+
+  const breakdown = page.getByLabel("Where the total comes from");
+  const row = (label: RegExp) => breakdown.getByText(label).locator("xpath=ancestor::div[1]");
+  const infra = "$1,800,000.00";
+  for (const [container, shown, title] of [
+    [inspector.getByRole("button", { name: /Gemini/ }), "$5.4T", exact],
+    [inspector.getByRole("button", { name: /Vercel Functions/ }), "$1.8M", infra],
+    [row(/^AI:/), "$5.4T", exact],
+    [row(/^Vercel Functions$/), "$1.8M", infra],
+    [row(/^Total$/), "$5.4T", "$5,400,001,800,000.00"],
+  ] as const) {
+    const amount = container.getByText(/^\$/);
+    await expect(amount).toHaveText(shown);
+    await expect(amount).toHaveAttribute("title", title);
+  }
+});
+
+test("a flat monthly plan isn't called pay for what you use", async ({ page }) => {
+  await page.goto("/app");
+  await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), studyBuddy(5_000));
+  await page.reload();
+  await page.locator('.react-flow__node[data-id="web"]').click({ position: { x: 100, y: 50 } });
+  await page.getByRole("radio", { name: /Pro/ }).click();
+  await expect(page.getByTestId("node-summary")).toContainText("Flat monthly price");
+  await page.locator('.react-flow__node[data-id="api"]').click({ position: { x: 100, y: 50 } });
+  await page.getByRole("radio", { name: /Paid/ }).click();
+  await expect(page.getByTestId("node-summary")).toContainText("Pay for what you use");
 });

@@ -124,3 +124,24 @@ test("an unknown share link shows a friendly not-found page", async ({ page }) =
   await page.getByRole("link", { name: "Start a new canvas" }).click();
   await expect(page).toHaveURL(/\/app$/);
 });
+
+test("the zoom buttons stay light when the computer uses dark mode", async ({ page }) => {
+  await page.goto("/app");
+  const zoomIn = page.getByRole("button", { name: "Zoom In" });
+  const look = async (colorScheme: "light" | "dark") => {
+    await page.emulateMedia({ colorScheme });
+    const colors = () =>
+      zoomIn.evaluate((el) => {
+        const { backgroundColor, color, borderBottomColor } = getComputedStyle(el);
+        return { backgroundColor, color, borderBottomColor };
+      });
+    await page.mouse.move(0, 0);
+    const resting = await colors();
+    await zoomIn.hover();
+    return { resting, hovered: await colors() };
+  };
+
+  const light = await look("light");
+  expect(light.resting.backgroundColor).toBe("rgb(254, 254, 254)");
+  expect(await look("dark")).toEqual(light);
+});

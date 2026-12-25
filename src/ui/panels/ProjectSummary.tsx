@@ -3,7 +3,7 @@
 import { formatQuantity, monthlyDrivers, type NodeResult, type ProjectResult } from "@/core/costEngine";
 import { formatCount, formatDauShort, formatUSD, roundAbout } from "@/core/format";
 import type { Workload } from "@/shared/types";
-import { planLine } from "../cost";
+import { Cost, planLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
 import { CheckIcon, FlameIcon, InfoIcon } from "../icons";
 import { StatusPercent } from "../nodes/parts";
@@ -42,7 +42,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
           <p className="font-mono text-[11px] text-zinc-500">at {formatCount(dau)} DAU</p>
         </div>
         <p className="font-mono text-2xl font-bold text-zinc-900" data-testid="summary-total">
-          {formatUSD(cost.total)}
+          <Cost amount={cost.total} />
         </p>
       </section>
 
@@ -89,7 +89,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
                       <span className="block truncate text-[11px] text-zinc-500">{r.service ? planLine(r, true) : "No service yet"}</span>
                     </span>
                     <span className="flex flex-col items-end">
-                      <span className="font-mono text-xs font-medium text-zinc-900">{r.service ? formatUSD(r.cost) : "—"}</span>
+                      <span className="font-mono text-xs font-medium text-zinc-900">{r.service ? <Cost amount={r.cost} /> : "—"}</span>
                       {r.percent !== null ? (
                         <StatusPercent status={r.status} percent={r.percent} />
                       ) : (
@@ -112,11 +112,11 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
           {ai.length > 0 && (
             <Row
               label={`AI: ${formatQuantity(drivers.aiCalls, "calls")} × ${formatQuantity(workload.tokensIn + workload.tokensOut, "tok")}`}
-              value={formatUSD(sum(ai))}
+              value={<Cost amount={sum(ai)} />}
             />
           )}
           {infra.length > 0 && (
-            <Row label={<span className="block truncate">{infra.map((r) => r.service?.name).join(" · ")}</span>} value={formatUSD(sum(infra))} />
+            <Row label={<span className="block truncate">{infra.map((r) => r.service?.name).join(" · ")}</span>} value={<Cost amount={sum(infra)} />} />
           )}
           {free.length > 0 && (
             <Row
@@ -125,7 +125,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
             />
           )}
           <div className="border-t border-zinc-200 pt-1.5">
-            <Row label="Total" value={formatUSD(cost.total)} strong />
+            <Row label="Total" value={<Cost amount={cost.total} />} strong />
           </div>
         </section>
       )}
