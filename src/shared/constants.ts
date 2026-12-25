@@ -2,6 +2,11 @@ import type { NodeKind } from "./types";
 
 export const NODE_KINDS = ["frontend", "backend", "database", "llm"] as const satisfies readonly NodeKind[];
 
+export const COMPONENT_KINDS = [
+  "frontend", "cdn", "loadBalancer", "apiGateway", "auth", "server", "serverless", "worker",
+  "sql", "nosql", "cache", "fileStorage", "search", "vectorDb", "queue", "llm",
+] as const;
+
 /** Display name, accent color and short hint for each node kind. */
 export const NODE_KIND_META: Record<NodeKind, { label: string; color: string; hint: string }> = {
   frontend: { label: "Frontend", color: "#2563EB", hint: "Web or mobile app" },
@@ -10,7 +15,7 @@ export const NODE_KIND_META: Record<NodeKind, { label: string; color: string; hi
   llm: { label: "LLM", color: "#EA580C", hint: "AI model API" },
 };
 
-/** Largest project (as JSON text, in bytes) we accept for saving or sharing. Matches the DB check. */
+/** Largest project (as JSON text, in bytes) we accept for sharing. Matches the DB check. */
 export const MAX_PROJECT_BYTES = 102_400;
 
 /** Share-link IDs: 8 characters from this alphabet. Matches the DB check. */
@@ -20,6 +25,7 @@ export const PROJECT_ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqr
 /** localStorage keys. */
 export const STORAGE_KEYS = {
   project: "stackplanner:project",
+  beforeV3: "stackplanner:project-before-v3",
   backup: "stackplanner:project-backup",
   pendingImport: "stackplanner:pending-import",
   corruptRecovery: "stackplanner:corrupt-recovery",
@@ -35,13 +41,15 @@ export const DEFAULT_WORKLOAD = {
   aiCallsPerUser: 3,
   tokensIn: 800,
   tokensOut: 300,
+  peakFactor: 5,
+  readShare: 0.8,
 } as const;
 
 /** The DAU slider's log range. */
 export const DAU_MIN = 100;
 export const DAU_MAX = 1_000_000;
 
-/** Largest value accepted for each workload field (the project schema enforces the same limits). */
+/** Editing limits. Saved projects can have more DAU than the slider permits. */
 export const WORKLOAD_MAX = {
   dau: DAU_MAX,
   requestsPerUser: 100_000,

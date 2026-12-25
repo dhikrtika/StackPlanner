@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  COMPONENT_KINDS,
   DEFAULT_WORKLOAD,
   MAX_PROJECT_BYTES,
   NODE_KINDS,
@@ -7,7 +8,7 @@ import {
   PROJECT_ID_LENGTH,
   WORKLOAD_MAX,
 } from "@/shared/constants";
-import type { Project } from "@/shared/types";
+import type { ComponentKind, NodeKind, Project } from "@/shared/types";
 
 const MAX_LABEL_LENGTH = 60;
 const MAX_ELEMENT_ID_LENGTH = 64;
@@ -37,24 +38,18 @@ const edgeSchema = z.strictObject({
 const amount = (max: number) => z.number().finite().min(0).max(max);
 
 const workloadSchema = z.strictObject({
-  dau: amount(WORKLOAD_MAX.dau),
+  dau: amount(10_000_000),
   requestsPerUser: amount(WORKLOAD_MAX.requestsPerUser),
   aiCallsPerUser: amount(WORKLOAD_MAX.aiCallsPerUser),
   tokensIn: amount(WORKLOAD_MAX.tokensIn),
   tokensOut: amount(WORKLOAD_MAX.tokensOut),
 });
 
-/** Version 1 (before the cost engine): no services or workload. Upgraded on read. */
-const projectV1 = z
-  .strictObject({ version: z.literal(1), nodes: z.array(nodeV1), edges: z.array(edgeSchema) })
-  .transform(
-    (p): Project => ({
-      version: 2,
-      nodes: p.nodes.map((n) => ({ ...n, service: null, plan: "free" })),
-      edges: p.edges,
-      workload: { ...DEFAULT_WORKLOAD },
-    }),
-  );
+const projectV1 = z.strictObject({
+  version: z.literal(1),
+  nodes: z.array(nodeV1),
+  edges: z.array(edgeSchema),
+});
 
 const projectV2 = z.strictObject({
   version: z.literal(2),
@@ -63,23 +58,62 @@ const projectV2 = z.strictObject({
   workload: workloadSchema,
 });
 
-const projectSchema = z
-  .union([projectV2, projectV1])
-  .refine(
-    (p) => new Set(p.nodes.map((n) => n.id)).size === p.nodes.length,
-    "Node ids must be unique",
-  )
-  .refine((p) => {
-    const ids = new Set(p.nodes.map((n) => n.id));
-    return p.edges.every((e) => ids.has(e.source) && ids.has(e.target));
-  }, "Every edge must connect two existing nodes");
+const fraction = amount(1);
+const projectV3 = z.strictObject({
+  version: z.literal(3),
+  name: z.string().trim().min(1).max(80),
+  nodes: z.array(nodeV2.extend({
+    kind: z.enum(COMPONENT_KINDS),
+    units: z.number().int().min(1).max(10_000).optional(),
+    capacity: z.number().positive().max(1_000_000_000).optional(),
+    price: amount(1_000_000).optional(),
+    hitRate: fraction.optional(),
+    share: fraction.optional(),
+    notes: z.string().max(500).optional(),
+  })),
+  edges: z.array(edgeSchema.extend({
+    calls: amount(1_000).optional(),
+    carries: z.enum(["same", "reads", "writes"]).optional(),
+    share: fraction.optional(),
+    label: z.string().max(MAX_LABEL_LENGTH).optional(),
+  })),
+  workload: workloadSchema.extend({
+    peakFactor: z.number().min(1).max(100),
+    readShare: fraction,
+  }),
+  targets: z.strictObject({
+    maxPercent: z.number().min(1).max(1_000).nullable(),
+    maxCost: amount(1_000_000_000).nullable(),
+    noSinglePoint: z.boolean(),
+  }),
+});
 
-export type ProjectCheck =
-  | { ok: true; project: Project }
-  | { ok: false; reason: "invalid" | "too_large" };
+const projectSchema = z.discriminatedUnion("version", [projectV1, projectV2, projectV3]).refine((p) => {
+  const ids = new Set(p.nodes.map((n) => n.id));
+  return ids.size === p.nodes.length && p.edges.every((e) => ids.has(e.source) && ids.has(e.target));
+}, "Node ids must be unique and every edge must connect two existing nodes");
+
+/** Apply the same service choices to old cards and edits in the builder. */
+export function kindForService(kind: NodeKind | ComponentKind, service: string | null): ComponentKind {
+  switch (kind) {
+    case "backend": case "server": case "serverless":
+      return service === "vercel-functions" ? "serverless" : "server";
+    case "database": case "sql": case "nosql":
+      return service === "upstash-redis" ? "nosql" : "sql";
+    default:
+      return kind;
+  }
+}
 
 export function emptyProject(): Project {
-  return { version: 2, nodes: [], edges: [], workload: { ...DEFAULT_WORKLOAD } };
+  return {
+    version: 3,
+    name: "Untitled canvas",
+    nodes: [],
+    edges: [],
+    workload: { ...DEFAULT_WORKLOAD },
+    targets: { maxPercent: 90, maxCost: null, noSinglePoint: false },
+  };
 }
 
 export function serializeProject(project: Project): string {
@@ -109,12 +143,41 @@ function countSeparators(value: unknown): number {
   return 0;
 }
 
-/** Checks an unknown value (e.g. from a request or the database) is a valid, small enough project. */
-export function validateProject(value: unknown): ProjectCheck {
+export type ProjectCheck =
+  | { ok: true; project: Project; converted?: true }
+  | { ok: false; reason: "invalid" | "newer" };
+
+/** Local saves and shared rows can grow past the sharing limit during conversion. */
+export function readProject(value: unknown): ProjectCheck {
+  if (value && typeof value === "object" && !Array.isArray(value) && "version" in value &&
+      typeof value.version === "number" && Number.isInteger(value.version) && value.version > 3) {
+    return { ok: false, reason: "newer" };
+  }
   const parsed = projectSchema.safeParse(value);
   if (!parsed.success) return { ok: false, reason: "invalid" };
-  if (projectSizeBytes(parsed.data) > MAX_PROJECT_BYTES) return { ok: false, reason: "too_large" };
-  return { ok: true, project: parsed.data };
+  const p = parsed.data;
+  if (p.version === 3) return { ok: true, project: p };
+
+  const project = emptyProject();
+  const nodes = p.version === 1
+    ? p.nodes.map((n) => ({ ...n, service: null, plan: "free" as const }))
+    : p.nodes;
+  project.nodes = nodes.map((n) => ({ ...n, kind: kindForService(n.kind, n.service) }));
+  project.edges = p.edges;
+  if (p.version === 2) project.workload = { ...project.workload, ...p.workload };
+  return { ok: true, project, converted: true };
+}
+
+/** Extra checks for new links only. Older saves allowed repeated edge ids. */
+export function validateProject(value: unknown):
+  | { ok: true; project: Project }
+  | { ok: false; reason: "invalid" | "too_large" } {
+  const result = readProject(value);
+  if (!result.ok) return { ok: false, reason: "invalid" };
+  const { project } = result;
+  if (new Set(project.edges.map((e) => e.id)).size !== project.edges.length) return { ok: false, reason: "invalid" };
+  if (projectSizeBytes(project) > MAX_PROJECT_BYTES) return { ok: false, reason: "too_large" };
+  return { ok: true, project };
 }
 
 /** Parses saved JSON text. Broken JSON counts as invalid. */
@@ -125,7 +188,7 @@ export function parseProject(text: string): ProjectCheck {
   } catch {
     return { ok: false, reason: "invalid" };
   }
-  return validateProject(value);
+  return readProject(value);
 }
 
 export type RandomBytes = (count: number) => Uint8Array;

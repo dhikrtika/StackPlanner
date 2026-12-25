@@ -4,6 +4,7 @@ import { generateProjectId, projectSizeBytes } from "@/core/project";
 import { createProject, getProject } from "@/db/projects";
 import { MAX_PROJECT_BYTES } from "@/shared/constants";
 import type { Project } from "@/shared/types";
+import { defaults } from "../canvases";
 
 // Talks to the real Supabase project in .env.local with the public anon key,
 // exactly as the app does. Rows created here cannot be deleted (that is the point).
@@ -15,13 +16,12 @@ if (!url || !anonKey) throw new Error("Fill NEXT_PUBLIC_SUPABASE_URL and NEXT_PU
 const anon = createClient(url, anonKey, { auth: { persistSession: false } });
 
 const project: Project = {
-  version: 2,
+  ...defaults,
   nodes: [
     { id: "n_web", kind: "frontend", label: "RLS test web", x: 0, y: 0, service: null, plan: "free" },
-    { id: "n_api", kind: "backend", label: "RLS test api", x: 240, y: 0, service: null, plan: "free" },
+    { id: "n_api", kind: "server", label: "RLS test api", x: 240, y: 0, service: null, plan: "free" },
   ],
   edges: [{ id: "e_1", source: "n_web", target: "n_api" }],
-  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 async function readData(id: string) {
@@ -32,7 +32,7 @@ async function readData(id: string) {
 
 /** Calls the function directly, to send data the app itself would never send. */
 const createRaw = (id: string, data: unknown) =>
-  anon.rpc("create_project", { project_id: id, project_data: data, project_version: 2 });
+  anon.rpc("create_project", { project_id: id, project_data: data, project_version: 3 });
 
 let sharedId = "";
 
@@ -76,7 +76,7 @@ describe("anon cannot read the table directly", () => {
 
 describe("anon cannot insert into the table directly", () => {
   it("rejects a single row", async () => {
-    const { error } = await anon.from("projects").insert({ id: generateProjectId(), data: project, version: 2 });
+    const { error } = await anon.from("projects").insert({ id: generateProjectId(), data: project, version: 3 });
     expect(error?.code).toBe("42501");
   });
 
@@ -121,10 +121,10 @@ describe("database checks", () => {
 
   it("createProject reports an oversized project as too_large", async () => {
     const big: Project = {
-      version: 2,
+      ...defaults,
       nodes: Array.from({ length: 2000 }, (_, i) => ({
         id: `n_${i}`,
-        kind: "backend" as const,
+        kind: "server" as const,
         label: "A fairly long service label for padding",
         x: i,
         y: i,
@@ -132,7 +132,6 @@ describe("database checks", () => {
         plan: "free" as const,
       })),
       edges: [],
-      workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
     };
     expect(projectSizeBytes(big)).toBeGreaterThan(MAX_PROJECT_BYTES);
     expect(await createProject(big)).toEqual({ ok: false, reason: "too_large" });
