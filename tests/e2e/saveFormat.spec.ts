@@ -44,6 +44,8 @@ test("all kinds open with four palette choices and a saved DAU above the editing
   await expect(cards).toHaveCount(16);
   expect(await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-kind")))).toEqual(looks);
   await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(4);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+  await expect(page.getByTestId("canvas").getByText(full.edges[0].label, { exact: true })).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Daily active users" });
   await expect(input).toHaveValue("10,000,000");
   await input.focus();
@@ -90,3 +92,29 @@ test("newer saves show the refresh notice without consuming a queued import", as
   expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(text);
   expect(await page.evaluate(() => localStorage.getItem("stackplanner:pending-import"))).toBe(v2);
 });
+
+for (const [reason, message] of [
+  ["too_large", "This canvas is too big to share (limit is 100 KB). Remove some cards and try again."],
+  ["invalid", "This canvas has data we can't share. Try removing the last change."],
+]) {
+  test(`Share explains ${reason} without contacting the server`, async ({ page }) => {
+    const posts: string[] = [];
+    await page.route("**/*", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      posts.push(route.request().url());
+      return route.abort();
+    });
+    const project = structuredClone(full);
+    if (reason === "invalid") project.edges.push({ ...project.edges[0], target: "server" });
+    else {
+      project.nodes = Array.from({ length: 160 }, (_, i) => ({
+        ...(full.nodes[i] ?? { ...full.nodes[0], id: String(i) }), notes: "x".repeat(500),
+      }));
+    }
+    await open(page, JSON.stringify(project));
+    await expect(page.getByTestId("canvas-card")).toHaveCount(project.nodes.length);
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(page.getByRole("alert").getByText(message, { exact: true })).toBeVisible();
+    expect(posts).toEqual([]);
+  });
+}

@@ -593,6 +593,37 @@ describe("editing version 3", () => {
     expect(savedProject(storage).nodes.map((n) => n.kind)).toEqual(["frontend", "server", "sql", "llm"]);
   });
 
+  it("keeps every hidden setting through service, plan, traffic and connection edits", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(full) });
+    const store = createCanvasStore(storage);
+    const { hydrate, setService, setPlan, setWorkload, onConnect } = store.getState();
+    hydrate();
+    const expected: Project = structuredClone(full);
+    const server = expected.nodes.find((node) => node.id === "server")!;
+
+    setService(server.id, "vercel-functions");
+    server.service = "vercel-functions";
+    server.kind = "serverless";
+    expect(savedProject(storage)).toStrictEqual(expected);
+    setPlan(server.id, "paid");
+    server.plan = "paid";
+    expect(savedProject(storage)).toStrictEqual(expected);
+    setWorkload({ dau: 42 });
+    expected.workload.dau = 42;
+    expect(savedProject(storage)).toStrictEqual(expected);
+    onConnect({ source: "cdn", target: server.id, sourceHandle: null, targetHandle: null });
+    expected.edges.push({ id: expect.any(String), source: "cdn", target: server.id });
+    expect(savedProject(storage)).toStrictEqual(expected);
+  });
+
+  it.each([{ name: full.name }, { targets: full.targets }])("saves a standalone change to %o", (patch) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(saved) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    store.setState(patch);
+    expect(savedProject(storage)).toStrictEqual({ ...saved, ...patch });
+  });
+
   it("keeps all hidden settings after a move and refresh", () => {
     const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(full) });
     const store = createCanvasStore(storage);

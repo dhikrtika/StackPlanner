@@ -69,6 +69,25 @@ describe("share action", () => {
     expect(createProject).not.toHaveBeenCalled();
   }
 
+  it.each([[v1, "nodes"], [v2, "nodes"], [v1, "edges"]])("rejects extra fields on old parts and lines %#", async (text, key) => {
+    const old = JSON.parse(text);
+    old[key][0].extra = true;
+    expect(parseProject(JSON.stringify(old))).toEqual({ ok: false, reason: "invalid" });
+    await invalid(old);
+  });
+
+  it("shares exactly 102,400 bytes and refuses one more byte", async () => {
+    const project = { ...defaults, nodes: oldAtSize(102_000).nodes, edges: [] };
+    project.nodes[0].notes = "";
+    project.nodes[0].notes = "x".repeat(102_400 - projectSizeBytes(project));
+    expect(projectSizeBytes(project)).toBe(102_400);
+    await expect(shareProject(project)).resolves.toMatchObject({ ok: true });
+    project.nodes[0].notes += "x";
+    expect(projectSizeBytes(project)).toBe(102_401);
+    await expect(shareProject(project)).resolves.toEqual({ ok: false, reason: "too_large" });
+    expect(createProject).toHaveBeenCalledTimes(1);
+  });
+
   it("trims only the name and stores every setting", async () => {
     await expect(shareProject({ ...full, name: "  Read replicas  " })).resolves.toMatchObject({ ok: true });
     expect(createProject).toHaveBeenCalledWith(full);

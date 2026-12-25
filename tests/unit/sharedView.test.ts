@@ -1,8 +1,10 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { createElement, Fragment } from "react";
+import { jsxDEV } from "react/jsx-dev-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { emptyProject } from "@/core/project";
+import { STORAGE_KEYS } from "@/shared/constants";
 import { Cost } from "@/ui/cost";
 import { SharedView } from "@/ui/SharedView";
 import { full, looks } from "../canvases";
@@ -12,6 +14,25 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@xyflow/react", async (importOriginal) => {
   const flow = await importOriginal<typeof import("@xyflow/react")>();
   return { ...flow, ReactFlowProvider: vi.fn(flow.ReactFlowProvider) };
+});
+
+// Capture the button handler during server rendering, without loading a shared row.
+vi.mock("react/jsx-dev-runtime", { spy: true });
+
+it("Duplicate & edit queues the shared name and targets", () => {
+  const setItem = vi.fn();
+  renderToStaticMarkup(createElement(SharedView, { project: full }));
+  vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem } });
+  try {
+    const button = vi.mocked(jsxDEV).mock.calls.find(([type, props]) =>
+      type === "button" && (props as { children: string }).children === "Duplicate & edit"
+    );
+    const { onClick } = button![1] as { onClick: () => void };
+    onClick();
+    expect(setItem).toHaveBeenCalledWith(STORAGE_KEYS.pendingImport, JSON.stringify(full));
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("renders all sixteen kinds as read-only cards with their familiar shapes", () => {
