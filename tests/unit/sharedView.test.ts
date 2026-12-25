@@ -1,5 +1,5 @@
-import type { Node } from "@xyflow/react";
-import { createElement, type ReactElement } from "react";
+import { ReactFlowProvider } from "@xyflow/react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { emptyProject } from "@/core/project";
@@ -9,17 +9,14 @@ import { full, looks } from "../canvases";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-// Server rendering has no mount effect to populate the outer provider from ReactFlow's props.
 vi.mock("@xyflow/react", async (importOriginal) => {
   const flow = await importOriginal<typeof import("@xyflow/react")>();
-  return {
-    ...flow,
-    ReactFlowProvider: ({ children }: { children: ReactElement<{ nodes: Node[] }> }) =>
-      createElement(flow.ReactFlowProvider, { initialNodes: children.props.nodes, children }),
-  };
+  return { ...flow, ReactFlowProvider: vi.fn(flow.ReactFlowProvider) };
 });
 
 it("renders all sixteen kinds as read-only cards with their familiar shapes", () => {
+  // Let React Flow initialize its own provider from the nodes without waiting for a browser mount.
+  vi.mocked(ReactFlowProvider).mockImplementationOnce(({ children }) => createElement(Fragment, null, children));
   const html = renderToStaticMarkup(createElement(SharedView, { project: full }));
   expect(Array.from(html.matchAll(/data-kind="([^"]+)"/g), (m) => m[1])).toEqual(looks);
 });

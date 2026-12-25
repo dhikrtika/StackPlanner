@@ -10,7 +10,6 @@ import {
   sliderToDau,
 } from "@/core/format";
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
-import type { Workload } from "@/shared/types";
 import { Cost, useCost } from "../cost";
 import { PencilIcon, UsersIcon } from "../icons";
 import { useCanvas } from "../storeContext";
@@ -128,7 +127,7 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
   );
 }
 
-const ASSUMPTIONS: { key: Exclude<keyof Workload, "dau">; label: string }[] = [
+const ASSUMPTIONS: { key: Exclude<keyof typeof WORKLOAD_MAX, "dau">; label: string }[] = [
   { key: "requestsPerUser", label: "req/user/day" },
   { key: "aiCallsPerUser", label: "AI calls/user" },
   { key: "tokensIn", label: "tokens in" },
