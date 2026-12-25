@@ -47,7 +47,7 @@ function Workspace({ onShare }: { onShare: ShareProject }) {
         </header>
         <NoticeBanner />
         <div className="flex min-h-0 flex-1">
-          <Palette />
+          <Palette bannerBottom={bannerBottom} />
           <main className="relative min-h-0 min-w-0 flex-1">
             <Canvas bannerBottom={bannerBottom} />
             <BottleneckBanner onResize={setBannerBottom} />

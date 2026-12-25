@@ -283,7 +283,8 @@ for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {
       if (i === 1) expect(await transform()).toBe(initial);
     }
     const box = (await cards(page).last().boundingBox())!;
-    expect(box.x + box.width).toBeCloseTo(bounds.x + bounds.width);
+    const dot = (await cards(page).last().locator(".react-flow__handle-right").boundingBox())!;
+    expect(dot.x + dot.width).toBeCloseTo(bounds.x + bounds.width);
     expect(box.y).toBeCloseTo(bounds.y + 60);
     expect(await scale(page)).toBe(1);
     const beforeDrop = await transform();
