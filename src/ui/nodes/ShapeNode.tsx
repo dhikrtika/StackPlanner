@@ -2,7 +2,7 @@
 
 import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/react";
 import type { NodeResult, Status } from "@/core/costEngine";
-import { formatPercent, formatUSD } from "@/core/format";
+import { formatCardCost, formatPercent } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import { cardSize } from "../cardZoom";
 import { Cost, useCost } from "../cost";
@@ -15,9 +15,11 @@ const HANDLE_CLASS = "!h-[7px] !w-[7px] !min-h-0 !min-w-0 !border !border-contro
 
 function Gauge({ percent, status, border, size }: { percent: number; status: Status; border: number; size: ReturnType<typeof cardSize> }) {
   const { height: HEIGHT, limit: LIMIT, gauge } = size;
-  const height = Math.min(HEIGHT, Math.max(2, (HEIGHT - LIMIT) * percent / 100));
+  const height = Math.min(HEIGHT, Math.max(border + 2, (HEIGHT - LIMIT) * percent / 100));
   return (
-    <div data-testid="gauge" className="forced-color-adjust-none absolute inset-y-0 box-content border-l border-current" style={{ right: border, width: gauge }}>
+    <div data-testid="gauge" className="forced-color-adjust-none absolute inset-y-0 box-content border-l border-current" style={{
+      right: border, width: gauge, clipPath: `inset(${border}px 0 round 0 ${4 - border}px ${4 - border}px 0)`,
+    }}>
       <div className="bg-tone" style={{ height: LIMIT }} />
       {percent > 0 && <div data-testid="level" className={`absolute inset-x-0 bottom-0 ${STATUS_STYLE[status].bar}`} style={{ height }} />}
       <div data-testid="limit" className={`absolute inset-x-0 h-[2px] ${status === "over" ? "bg-surface" : "bg-ink"}`} style={{ top: LIMIT }} />
@@ -29,14 +31,16 @@ function cardName(data: CardData, configured: boolean) {
   const group = NODE_KIND_META[data.kind].label;
   return !configured && data.label === group
     ? `New ${group === "LLM" ? group : group.toLowerCase()}`
-    : data.label || kindName(data.componentKind);
+    : data.label.trim() || kindName(data.componentKind);
 }
 
 export function cardDescription(data: CardData, result: NodeResult | undefined) {
-  const name = `${cardName(data, !!result?.service)}, ${kindName(data.componentKind)}`;
-  if (!result?.service) return `${name}, no service chosen`;
+  const label = cardName(data, !!result?.service);
+  const kind = kindName(data.componentKind);
+  const name = label === kind ? kind : `${label}, ${kind}`;
+  if (!result?.service) return `${name}, no service yet`;
   const usage = result.percent === null ? "" : `, ${formatPercent(result.percent).replace("<", "less than ").replace("%", " percent")} full`;
-  const amount = formatUSD(result.cost).slice(1).replace(/\.00$/, "");
+  const amount = formatCardCost(result.cost).slice(1);
   return `${name}, ${result.status === "calm" ? "within limit" : statusLabels[result.status].toLowerCase()}${usage}, ${amount} ${amount === "1" ? "dollar" : "dollars"} a month`;
 }
 
@@ -64,9 +68,9 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
       <div className="flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
         <KindIcon kind={data.componentKind} />
         <div className={`flex flex-col text-ink ${small ? "" : "gap-px"}`} style={{ width: text }}>
-          <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card"}`}>{name}</p>
+          <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card leading-[18px]"}`}>{name}</p>
           {!result?.service ? (
-            <p data-row="status" className={`flex items-center gap-[5px] ${statusText}`}><TriangleIcon size={13} />No service</p>
+            <p data-row="status" className="text-xs text-muted">No service yet</p>
           ) : result.percent !== null && (
             <p data-row="status" className={`flex items-center gap-[5px] ${statusText} tabular-nums ${result.status === "calm" ? "text-ink" : STATUS_STYLE[result.status].text}`}>
               {status === "warn" && <TriangleIcon size={13} />}
@@ -75,7 +79,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
             </p>
           )}
           {!small && result?.service && (
-            <p data-row="cost" data-testid="node-cost" className="text-xs tabular-nums text-muted"><Cost amount={result.cost} /></p>
+            <p data-row="cost" data-testid="node-cost" className="text-xs tabular-nums text-muted"><Cost amount={result.cost} card /></p>
           )}
         </div>
         {result?.service && result.percent !== null && <Gauge size={size} percent={result.percent} status={result.status} border={border} />}

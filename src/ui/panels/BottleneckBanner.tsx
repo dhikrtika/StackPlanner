@@ -19,7 +19,7 @@ export function BottleneckBanner({ onResize }: { onResize: (bottom: number) => v
   const { alert, bottleneck } = useCost();
   const data = useCanvas(s => s.nodes.find(n => n.id === bottleneck?.nodeId)?.data);
   if (!data || !alert || !bottleneck?.service || !bottleneck.limitingMeter || bottleneck.breakingDau === null) return null;
-  const chars = Array.from(data.label || kindName(data.componentKind));
+  const chars = Array.from(data.label.trim() || kindName(data.componentKind));
   const name = chars.length > 30 ? chars.slice(0, 30).join("") + "…" : chars.join("");
   return (
     <div ref={measure} className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
@@ -30,7 +30,7 @@ export function BottleneckBanner({ onResize }: { onResize: (bottom: number) => v
       >
         <FlameIcon size={13} className="shrink-0 text-ink" />
         <span className="wrap-anywhere">
-          {name} ({planLine(bottleneck, false, " ")}) runs out of {bottleneck.limitingMeter.runsOutOf} first,{" "}
+          <bdi>{name}</bdi> ({planLine(bottleneck, false, " ")}) runs out of {bottleneck.limitingMeter.runsOutOf} first,{" "}
           {breakingPoint(bottleneck.breakingDau, true)}
         </span>
       </p>

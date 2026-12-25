@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { CATALOG } from "@/core/catalog";
 import { chargesByUse, computeProject, type NodeInput, type NodeResult, type ProjectResult } from "@/core/costEngine";
-import { formatCost, formatCount, formatUSD, roundAbout } from "@/core/format";
+import { formatCardCost, formatCost, formatCount, formatUSD, roundAbout } from "@/core/format";
 import type { Workload } from "@/shared/types";
 import type { FlowNode } from "./flowMapping";
 import { useCanvas } from "./storeContext";
@@ -31,10 +31,10 @@ export function useCost(): ProjectResult {
 }
 
 /** A monthly cost. Very large ones are shortened, with the exact amount as a tooltip (also on read-only cards, which ignore the pointer). */
-export function Cost({ amount }: { amount: number }) {
+export function Cost({ amount, card = false }: { amount: number; card?: boolean }) {
   const exact = formatUSD(amount);
-  const shown = formatCost(amount);
-  return shown === exact ? exact : <span title={exact} className="pointer-events-auto">{shown}</span>;
+  const shown = card ? formatCardCost(amount) : formatCost(amount);
+  return shown === exact || amount < 1_000_000 ? shown : <span title={exact} className="pointer-events-auto">{shown}</span>;
 }
 
 /** Where a service stands on its plan, for the top of the side panel. */

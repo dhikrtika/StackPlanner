@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { defaults, full, kinds } from "../canvases";
 
 const cases = [
-  [0, "calm", 0, 0], [1, "calm", 1, 2], [50, "calm", 50, 27],
+  [0, "calm", 0, 0], [1, "calm", 1, 3.5], [50, "calm", 50, 27],
   [69, "calm", 69, 37.26], [69.9, "calm", 69, 37.746],
   [70, "warn", 70, 37.8], [83, "warn", 83, 44.82], [100, "warn", 100, 54],
   [100.4, "over", 101, 54.216], [101, "over", 101, 54.54],
@@ -22,7 +22,7 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await expect(card).toHaveAttribute("data-status", state);
     await card.hover();
     const copy = state === "warn" ? "Near limit" : state === "over" ? "Over limit" : "OK";
-    await expect(page.getByRole("tooltip")).toContainText(shown === null ? "No limit." : `${copy}. ${shown}% of its limit.`);
+    await expect(page.getByRole("tooltip")).toContainText(shown === null ? "No limit, you pay per token" : `${copy}: ${shown}% of server capacity`);
     const box = (await card.boundingBox())!;
     expect([box.width, box.height]).toEqual([188, 77]);
     const icon = (await card.locator("[data-icon]").boundingBox())!;
@@ -38,6 +38,8 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await expect(gauge).toHaveCount(shown === null ? 0 : 1);
     await expect(status).toHaveCount(shown === null ? 0 : 1);
     if (shown === null) continue;
+    const radius = state === "over" ? 2 : 2.5;
+    await expect(gauge).toHaveCSS("clip-path", `inset(${4 - radius}px 0px round 0px ${radius}px ${radius}px 0px)`);
     await expect(status).toHaveText(shown + "%");
     await expect(status.locator("svg")).toHaveCount(state === "calm" ? 0 : 1);
     if (state !== "calm") await expect(status.locator("svg > :first-child")).toHaveJSProperty("localName", state === "warn" ? "path" : "circle");
@@ -55,6 +57,7 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     }
     await card.click();
     await expect(outline).toHaveAttribute("stroke-width", "2.5");
+    await expect(gauge).toHaveCSS("clip-path", "inset(2.5px 0px round 0px 1.5px 1.5px 0px)");
     await expect(outline).toHaveCSS("stroke", "rgb(22, 32, 28)");
     await expect(page.getByTestId("inspector").getByText(shown + "%", { exact: true })).toBeVisible();
     expect(await card.boundingBox()).toEqual(box);
@@ -74,11 +77,19 @@ test("saved kinds have distinct drawings and long names stay within two lines", 
     const card = page.getByTestId("canvas-card").nth(i);
     const name = card.locator('[data-row="name"]');
     await expect(name).toHaveText(nodes[i].label);
-    expect(await name.evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight, getComputedStyle(el).webkitLineClamp])).toEqual([114, 114, 40, "2"]);
-    await expect(card).toContainText("No service");
+    expect(await name.evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight, getComputedStyle(el).webkitLineClamp])).toEqual([114, 114, 36, "2"]);
+    const status = card.locator('[data-row="status"]');
+    await expect(status).toHaveText("No service yet");
+    await expect(status.locator("svg")).toHaveCount(0);
+    expect((await status.boundingBox())!.x).toBe((await name.boundingBox())!.x);
+    expect(await status.evaluate(el => {
+      const { fontSize, lineHeight, fontWeight, color } = getComputedStyle(el);
+      return [fontSize, lineHeight, fontWeight, color];
+    })).toEqual(["12px", "16px", "400", "rgb(78, 90, 84)"]);
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/empty-service.png" });
     await card.hover();
     const tip = page.getByRole("tooltip");
-    await expect(tip).toContainText("No service chosen.");
+    await expect(tip).toContainText("Usage and price are not known yet");
     await expect(tip).toContainText(nodes[i].label);
     expect(await tip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(card.locator('[data-testid="node-cost"], [data-testid="gauge"], button')).toHaveCount(0);
@@ -108,7 +119,7 @@ test("a selected card keeps its keyboard ring and can move without resizing", as
   await page.getByRole("button", { name: "Add Database" }).click();
   const card = page.getByTestId("canvas-card");
   const node = page.locator(".react-flow__node");
-  await expect(node).toHaveAccessibleName("New database, SQL, no service chosen");
+  await expect(node).toHaveAccessibleName("New database, SQL, no service yet");
   await page.keyboard.press("Tab");
   await node.focus();
   await page.keyboard.press("Enter");
@@ -146,7 +157,7 @@ test("the largest saved workload leaves room between text and gauge", async ({ p
 test("selection preserves gauge colors, divider and ink for OK usage", async ({ page }) => {
   const nodes = [0, 1, 2].map(i => ({ id: String(i), label: "Main", x: 40, y: 50 + i * 105,
     kind: ["sql", "server", "serverless"][i], service: ["supabase", "render", "vercel-functions"][i], plan: "free" }));
-  const workload = { ...defaults.workload, dau: 7000 };
+  const workload = { ...defaults.workload, dau: 3800 };
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
   await page.goto("/app");
   await expect(page.getByTestId("canvas-card")).toHaveCount(3);
@@ -161,4 +172,49 @@ test("selection preserves gauge colors, divider and ink for OK usage", async ({ 
       expect.soft(await card.locator('[data-row="status"]').evaluate(el => getComputedStyle(el).color)).toBe("rgb(22, 32, 28)");
     }
   }
+});
+
+for (const label of ["", "   ", "\u202eMain"]) {
+  test(`strip and card isolate or replace label ${JSON.stringify(label)}`, async ({ page }) => {
+    const nodes = [{ id: "a", x: 50, y: 100, label, plan: "free", kind: "sql", service: "supabase" }];
+    const workload = { ...defaults.workload, dau: 5000 };
+    await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
+    await page.goto("/app");
+    const node = page.locator(".react-flow__node");
+    await expect(node.locator('[data-row="name"]')).toHaveText(label.trim() || "SQL");
+    await expect(node).toHaveAccessibleName((label.trim() ? label + ", " : "") + "SQL, over limit, 120 percent full, 25 dollars a month");
+    await expect(page.getByTestId("bottleneck-banner").locator("bdi")).toHaveText(label.trim() || "SQL");
+    await node.hover();
+    await expect(page.getByRole("tooltip").locator("div").first()).toHaveText("SQL · Supabase, Free");
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/name-" + label.length + ".png" });
+  });
+}
+
+test("Pages Free shows usage without a percentage", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Add Frontend" }).click();
+  const card = page.getByTestId("canvas-card");
+  await card.click();
+  await page.getByRole("combobox", { name: "Service" }).selectOption("cloudflare-pages");
+  await expect(card).toHaveAttribute("data-status", "none");
+  await expect(card.locator('[data-row="status"], [data-testid="gauge"]')).toHaveCount(0);
+  await expect(card.getByTestId("node-cost")).toHaveText("$0");
+  await expect(page.locator(".react-flow__node")).toHaveAccessibleName("Frontend, no limit, 0 dollars a month");
+  await expect(page.getByTestId("inspector")).not.toContainText("0%");
+  await card.hover();
+  await expect(page.getByRole("tooltip").locator("div")).toHaveText(["Frontend · Cloudflare Pages, Free", "No limit"]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/pages.png" });
+});
+
+test("the smallest level clears the inside border even when selected", async ({ page }) => {
+  const nodes = [{ id: "a", x: 50, y: 100, label: "Main", plan: "free", kind: "server", service: "render" }];
+  const workload = { ...defaults.workload, requestsPerUser: 1, dau: 1728 };
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
+  await page.goto("/app");
+  const card = page.getByTestId("canvas-card");
+  await card.click();
+  const box = (await card.boundingBox())!;
+  const fill = (await card.getByTestId("level").boundingBox())!;
+  expect(box.y + box.height - 2.5 - fill.y).toBeGreaterThanOrEqual(2);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/level.png" });
 });
