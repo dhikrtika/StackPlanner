@@ -13,6 +13,21 @@ export function formatUSD(amount: number): string {
   return usd.format(amount);
 }
 
+const compactUsd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  useGrouping: "always",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+/** Like formatUSD, but $1,000,000 or more is shortened to fit the UI: 2700000000000 -> "$2.7T". */
+export function formatCost(amount: number): string {
+  const exact = formatUSD(amount);
+  return amount >= 1_000_000 ? compactUsd.format(amount) : exact;
+}
+
 const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /** Rounds to 2 significant figures, for "about" numbers: 3731 -> 3700. */

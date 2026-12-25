@@ -61,6 +61,7 @@ export function SharedView({ project }: { project: Project }) {
             elementsSelectable={false}
             deleteKeyCode={null}
             fitView
+            forceColorMode="light"
             style={{ backgroundColor: "#FAFAF8" }}
           >
             <Controls showInteractive={false} />

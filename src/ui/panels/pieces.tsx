@@ -26,7 +26,7 @@ export function SectionLabel({ children, right }: { children: ReactNode; right?:
   );
 }
 
-export function Row({ label, value, strong }: { label: ReactNode; value: string; strong?: boolean }) {
+export function Row({ label, value, strong }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
   return (
     <div className={`flex justify-between gap-3 font-mono text-[11px] ${strong ? "font-medium text-zinc-900" : "text-zinc-600"}`}>
       <span className="min-w-0">{label}</span>

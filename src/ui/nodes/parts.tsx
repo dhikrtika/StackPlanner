@@ -2,10 +2,10 @@
 
 import { createContext, useContext } from "react";
 import { formatQuantity, type MeterResult, type NodeResult, type Status } from "@/core/costEngine";
-import { formatDauShort, formatPercent, formatUSD } from "@/core/format";
+import { formatDauShort, formatPercent } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
-import { planLine } from "../cost";
+import { Cost, planLine } from "../cost";
 import { FlameIcon, KIND_ICONS, PlusIcon, TriangleIcon, XCircleIcon } from "../icons";
 
 /** Status colours from tokens.md: calm is grey on purpose, never green. */
@@ -121,7 +121,7 @@ export function CostRow({ cost }: { cost: number }) {
     <div className="flex items-baseline justify-between">
       <span className="text-xs text-zinc-500">per month</span>
       <span className="font-mono text-[13px] font-medium text-zinc-900" data-testid="node-cost">
-        {formatUSD(cost)}
+        <Cost amount={cost} />
       </span>
     </div>
   );

@@ -6,13 +6,12 @@ import {
   dauToSlider,
   formatCount,
   formatDauShort,
-  formatUSD,
   parseAmount,
   sliderToDau,
 } from "@/core/format";
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
 import type { Workload } from "@/shared/types";
-import { useCost } from "../cost";
+import { Cost, useCost } from "../cost";
 import { PencilIcon, UsersIcon } from "../icons";
 import { useCanvas } from "../storeContext";
 
@@ -172,7 +171,7 @@ export function SimulationBar() {
               value={workload[key]}
               max={WORKLOAD_MAX[key]}
               onCommit={(value) => setWorkload({ [key]: value })}
-              className="h-[30px] w-[60px] rounded-md border border-zinc-200 px-2 font-mono text-[13px] text-zinc-900 outline-none focus:border-zinc-900"
+              className="h-[30px] w-[92px] rounded-md border border-zinc-200 px-2 font-mono text-[13px] text-zinc-900 outline-none focus:border-zinc-900"
             />
           </label>
         ))}
@@ -181,7 +180,7 @@ export function SimulationBar() {
       <div className="ml-auto flex flex-col items-end">
         <span className="text-xs text-zinc-500">Total per month</span>
         <span className="font-mono text-2xl font-bold text-zinc-900" data-testid="total-cost">
-          {formatUSD(total)}
+          <Cost amount={total} />
         </span>
       </div>
     </footer>

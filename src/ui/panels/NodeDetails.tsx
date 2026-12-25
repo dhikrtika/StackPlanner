@@ -5,6 +5,7 @@ import { formatQuantity, statusFor, type NodeResult, type ServiceDef } from "@/c
 import { formatCount, formatUSD, roundAbout } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import type { PlanChoice } from "@/shared/types";
+import { Cost, summaryLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
 import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, XCircleIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
@@ -52,20 +53,12 @@ function Source({ service }: { service: ServiceDef }) {
 
 function SummaryLine({ result }: { result: NodeResult }) {
   const style = STATUS_STYLE[result.status];
-  const text =
-    result.status === "over"
-      ? result.plan === "free" ? "Over free tier" : "Over plan allowance"
-      : result.status === "warn"
-        ? "Close to the limit"
-        : result.status === "calm"
-          ? result.plan === "free" ? "Inside free tier" : "Inside plan allowance"
-          : "Pay for what you use";
   return (
     <span className={`flex items-center gap-1.5 text-[13px] font-medium ${style.text}`}>
       {result.status === "over" && <XCircleIcon size={13} />}
       {result.status === "warn" && <TriangleIcon size={13} />}
       {result.status === "calm" && <CheckIcon size={13} />}
-      {text}
+      {summaryLine(result)}
     </span>
   );
 }
@@ -184,10 +177,10 @@ function Formula({ result }: { result: NodeResult }) {
             {result.meters
               .filter((m) => m.paidCost > 0)
               .map((m) => (
-                <Row key={m.id} label={`${m.label} usage`} value={formatUSD(m.paidCost)} />
+                <Row key={m.id} label={`${m.label} usage`} value={<Cost amount={m.paidCost} />} />
               ))}
             {credit > 0 && <Row label="Included usage credit" value={`−${formatUSD(Math.min(credit, result.meters.reduce((s, m) => s + m.paidCost, 0)))}`} />}
-            <Row label="Per month" value={formatUSD(result.cost)} strong />
+            <Row label="Per month" value={<Cost amount={result.cost} />} strong />
           </>
         )}
       </div>
@@ -230,7 +223,7 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
             )}
           </div>
           <div className="text-right">
-            <p className="font-mono text-xl font-bold text-zinc-900">{formatUSD(result.cost)}</p>
+            <p className="font-mono text-xl font-bold text-zinc-900"><Cost amount={result.cost} /></p>
             <p className="text-[11px] text-zinc-500">per month</p>
           </div>
         </section>

@@ -51,6 +51,7 @@ export function Canvas() {
         onDragOver={onDragOver}
         onDrop={onDrop}
         deleteKeyCode={DELETE_KEYS}
+        forceColorMode="light"
         style={{ backgroundColor: "#FAFAF8" }}
       >
         <Controls showInteractive={false} />
