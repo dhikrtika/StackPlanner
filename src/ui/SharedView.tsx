@@ -1,14 +1,14 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Controls, ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Project } from "@/shared/types";
 import { CostContext, useProjectCost } from "./cost";
 import { styleEdges } from "./edgeStyle";
-import { nodeTypes } from "./nodes/ShapeNode";
+import { CardFlow } from "./CardFlow";
 import { projectToFlow } from "./flowMapping";
 import { queueImport } from "./store";
 
@@ -51,22 +51,17 @@ export function SharedView({ project }: { project: Project }) {
       )}
       <main className="min-h-0 flex-1" data-testid="canvas">
         <CostContext.Provider value={cost}>
-        <ReactFlowProvider>
-          <ReactFlow
-            nodes={nodes}
-            edges={styledEdges}
-            nodeTypes={nodeTypes}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            deleteKeyCode={null}
-            fitView
-            forceColorMode="light"
-            style={{ backgroundColor: "var(--color-canvas)" }}
-          >
-            <Controls showInteractive={false} />
-          </ReactFlow>
-        </ReactFlowProvider>
+          <ReactFlowProvider initialNodes={nodes}>
+            <CardFlow
+              nodes={nodes}
+              edges={styledEdges}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              deleteKeyCode={null}
+              fitView
+            />
+          </ReactFlowProvider>
         </CostContext.Provider>
       </main>
     </div>

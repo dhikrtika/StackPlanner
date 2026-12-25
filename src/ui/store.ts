@@ -68,10 +68,10 @@ function newElementId(prefix: string): string {
   return `${prefix}_${generateProjectId()}`;
 }
 
-/** Where a node added by clicking the palette goes: a loose diagonal so cards don't stack. */
-const GRID_COLUMNS = 3;
-const GRID_ROWS = 3;
-const GRID_STEP = { x: 240, y: 300 };
+/** Where a node added by clicking the palette goes: two columns per group. */
+const GRID_COLUMNS = 2;
+const GRID_ROWS = 4;
+const GRID_STEP = { x: 350, y: 166 };
 
 function nextClickPosition(count: number): XYPosition {
   const slot = count % (GRID_COLUMNS * GRID_ROWS);

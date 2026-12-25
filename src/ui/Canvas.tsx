@@ -1,12 +1,12 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { Controls, ReactFlow, useReactFlow } from "@xyflow/react";
+import { useReactFlow } from "@xyflow/react";
 import { useMemo, type DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { styleEdges } from "./edgeStyle";
-import { nodeTypes } from "./nodes/ShapeNode";
+import { CardFlow } from "./CardFlow";
 import { BottleneckBanner } from "./panels/BottleneckBanner";
 import { useCanvas } from "./storeContext";
 
@@ -41,21 +41,17 @@ export function Canvas() {
 
   return (
     <div className="relative h-full w-full" data-testid="canvas">
-      <ReactFlow
+      <CardFlow
         nodes={nodes}
         edges={styledEdges}
-        nodeTypes={nodeTypes}
+        nodeDragThreshold={0}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onDragOver={onDragOver}
         onDrop={onDrop}
         deleteKeyCode={DELETE_KEYS}
-        forceColorMode="light"
-        style={{ backgroundColor: "var(--color-canvas)" }}
-      >
-        <Controls showInteractive={false} />
-      </ReactFlow>
+      />
       <BottleneckBanner />
       {isHydrated && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
