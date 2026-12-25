@@ -104,6 +104,10 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           set({ isHydrated: true, notice: "newer" });
           return;
         }
+        if (saveBlocked) {
+          set({ notice: "save-failed" });
+          return;
+        }
         if (saved !== null && result?.ok && result.converted) {
           const backedUp = tryStorage(() => {
             if (storage.getItem(STORAGE_KEYS.beforeV3) === null) storage.setItem(STORAGE_KEYS.beforeV3, saved);
@@ -202,8 +206,8 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
     if (text === lastSaved) return;
     // Another tab may have written a newer or unbacked canvas since hydration.
     const current = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
-    if (current !== lastSaved) {
-      const other = current == null ? null : parseProject(current);
+    if (current !== null && current !== lastSaved) {
+      const other = current === undefined ? null : parseProject(current);
       if (!other?.ok || other.converted) {
         saveBlocked = true;
         store.setState({ notice: other && !other.ok && other.reason === "newer" ? "newer" : "save-failed" });
