@@ -131,6 +131,10 @@ body .react-flow .react-flow__attribution a:focus-visible {
 }
 
 body .react-flow .react-flow__node-card:focus-visible {
-  border-radius: 4px;
+  outline: none;
+}
+
+body .react-flow .react-flow__node-card:focus-visible > [data-kind] {
+  outline: 2px solid var(--color-ink);
   outline-offset: 4px;
 }

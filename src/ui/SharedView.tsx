@@ -55,6 +55,7 @@ export function SharedView({ project }: { project: Project }) {
             <CardFlow
               nodes={nodes}
               edges={styledEdges}
+              ariaLabelConfig={{ "node.a11yDescription.default": "" }}
               nodesFocusable
               nodesDraggable={false}
               nodesConnectable={false}

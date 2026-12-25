@@ -6,7 +6,7 @@ import { formatPercent, formatUSD } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import { BREAKPOINT, NORMAL, SMALL } from "../cardZoom";
 import { Cost, useCost } from "../cost";
-import type { FlowNode } from "../flowMapping";
+import type { CardData, FlowNode } from "../flowMapping";
 import { OverIcon, TriangleIcon } from "../icons";
 import { KindIcon, kindName } from "./KindIcon";
 import { STATUS_STYLE } from "./parts";
@@ -27,7 +27,15 @@ function Gauge({ percent, status, border, small }: { percent: number; status: St
 
 const spoken = { calm: "within limit", warn: "near limit", over: "over limit", none: "no limit" };
 
-function description(name: string, result: NodeResult | undefined) {
+function cardName(data: CardData, configured: boolean) {
+  const group = NODE_KIND_META[data.kind].label;
+  return !configured && data.label === group
+    ? `New ${group === "LLM" ? group : group.toLowerCase()}`
+    : data.label || kindName(data.componentKind);
+}
+
+export function cardDescription(data: CardData, result: NodeResult | undefined) {
+  const name = `${cardName(data, !!result?.service)}, ${kindName(data.componentKind)}`;
   if (!result?.service) return `${name}, no service chosen`;
   const usage = result.percent === null ? "" : `, ${formatPercent(result.percent).replace("<", "less than ").replace("%", " percent")} full`;
   const amount = formatUSD(result.cost).slice(1).replace(/\.00$/, "");
@@ -44,22 +52,18 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
   const status = result?.service ? result.status : "unconfigured";
   const border = selected ? 2.5 : status === "over" ? 2 : 1.5;
   const color = selected ? "text-ink" : status === "over" ? "text-status-over" : "text-control";
-  const group = NODE_KIND_META[data.kind].label;
-  const name = !result?.service && data.label === group
-    ? `New ${group === "LLM" ? group : group.toLowerCase()}`
-    : data.label || kindName(data.componentKind);
+  const name = cardName(data, !!result?.service);
   return (
     <div
       data-testid="canvas-card"
       data-kind={data.kind}
       data-status={status}
       data-bottleneck={(cost.alert && cost.bottleneck?.nodeId === id) || undefined}
-      role="img"
-      aria-label={description(`${name}, ${kindName(data.componentKind)}`, result)}
+      aria-hidden
       className={`pointer-events-auto relative origin-top-left rounded bg-surface ${color}`}
       style={{ width, height, transform: `scale(${1 / zoom})` }}
     >
-      <div aria-hidden className={`flex h-full items-center overflow-hidden rounded ${small ? "gap-[7px] pl-[8px]" : "gap-[9px] pl-[11px]"}`}>
+      <div className={`flex h-full items-center overflow-hidden rounded ${small ? "gap-[7px] pl-[8px]" : "gap-[9px] pl-[11px]"}`}>
         <KindIcon kind={data.componentKind} />
         <div className={`flex flex-col text-ink ${small ? "w-[91px]" : "w-[114px] gap-px"}`}>
           <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card"}`}>{name}</p>

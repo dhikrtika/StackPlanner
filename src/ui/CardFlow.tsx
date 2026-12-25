@@ -8,7 +8,8 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import { BREAKPOINT, fitCards, minimumZoom, NORMAL, SMALL } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
 import { CardTooltip } from "./nodes/CardTooltip";
-import { nodeTypes } from "./nodes/ShapeNode";
+import { useCost } from "./cost";
+import { cardDescription, nodeTypes } from "./nodes/ShapeNode";
 
 // React Flow measures handles at their outer rims. Draw to the centers instead,
 // using the same zoom as the cards even before the next resize observation.
@@ -45,12 +46,15 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     if (!anchor) return;
     function dismiss(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        if (event.target instanceof Element && event.target.matches(".react-flow__node")) {
+          event.stopPropagation();
+        }
         setHover(null);
         setFocus(null);
       }
     }
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
+    document.addEventListener("keydown", dismiss, true);
+    return () => document.removeEventListener("keydown", dismiss, true);
   }, [anchor]);
 
   const [settled, setSettled] = useState(nodes);
@@ -67,14 +71,19 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     if (fitted) void setViewport(fitted.viewport);
   };
 
+  const cost = useCost();
+  const results = useMemo(() => new Map(cost.nodes.map(n => [n.nodeId, n])), [cost]);
+
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
   const displayed = useMemo(() => {
     const size = zoom < BREAKPOINT ? SMALL : NORMAL;
     const width = size.width / zoom;
     const height = size.height / zoom;
     const measured = { width: Math.round(width), height: Math.round(height) };
-    return nodes.map(node => ({ ...node, width, height, measured }));
-  }, [nodes, zoom]);
+    return nodes.map(node => ({
+      ...node, width, height, measured, ariaLabel: cardDescription(node.data, results.get(node.id)),
+    }));
+  }, [nodes, results, zoom]);
 
   return (
     <ReactFlow<FlowNode, BuiltInEdge>
