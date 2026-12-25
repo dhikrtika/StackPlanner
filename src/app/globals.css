@@ -1,21 +1,79 @@
 @import "tailwindcss";
 
-:root {
-  --background: #fafaf8;
-  --foreground: #18181b;
+@theme {
+  --color-ink: #16201c;
+  --color-muted: #4e5a54;
+  --color-control: #6e7b74;
+  --color-line: #d6dcd8;
+  --color-tone: #e5eae7;
+  --color-canvas: #f3f5f4;
+  --color-surface: #ffffff;
+  --color-status-near: #8f4e00;
+  --color-status-over: #a82d10;
+
+  --text-panel: 18px;
+  --text-panel--line-height: 23px;
+  --text-panel--font-weight: 600;
+  --text-brand: 16px;
+  --text-brand--line-height: 21px;
+  --text-brand--font-weight: 700;
+  --text-card: 15px;
+  --text-card--line-height: 20px;
+  --text-card--font-weight: 600;
+  --text-field: 14px;
+  --text-field--line-height: 18px;
+  --text-field--font-weight: 500;
+  --text-strong: 13px;
+  --text-strong--line-height: 17px;
+  --text-strong--font-weight: 600;
+  --text-body: 13px;
+  --text-body--line-height: 19px;
+  --text-body--font-weight: 400;
+  --text-total: 22px;
+  --text-total--line-height: 29px;
+  --text-total--font-weight: 600;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter);
-  --font-mono: var(--font-jetbrains-mono);
+  --font-sans: var(--font-hanken), system-ui, sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-inter), system-ui, sans-serif;
+  @apply bg-canvas font-sans text-body text-ink;
+  letter-spacing: 0;
+}
+
+.button-primary {
+  @apply inline-flex h-9 items-center justify-center rounded bg-ink px-4 text-strong text-surface;
+}
+
+body :focus-visible,
+body .react-flow .selectable:focus-visible,
+body .react-flow :focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.react-flow {
+  --xy-edge-stroke: var(--color-control);
+  --xy-edge-stroke-selected: var(--color-ink);
+  --xy-connectionline-stroke: var(--color-control);
+  --xy-selection-border: 1px dotted var(--color-ink);
+  --xy-selection-background-color: transparent;
+}
+
+.react-flow .react-flow__controls {
+  box-shadow: none;
+  @apply rounded border border-control;
+}
+
+.react-flow .react-flow__controls-button {
+  @apply border-line bg-surface text-ink hover:bg-tone;
+}
+
+.react-flow .react-flow__attribution,
+.react-flow .react-flow__attribution a {
+  @apply bg-surface text-xs text-muted;
 }
 
 /* DAU slider: the track and fill are drawn behind; the native input only shows its thumb. */
@@ -35,8 +93,8 @@ body {
   height: 16px;
   margin-top: 2px;
   border-radius: 9999px;
-  background: #ffffff;
-  border: 2px solid #18181b;
+  background: var(--color-surface);
+  border: 2px solid var(--color-ink);
 }
 .dau-slider::-moz-range-track {
   background: transparent;
@@ -45,12 +103,6 @@ body {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: #ffffff;
-  border: 2px solid #18181b;
-}
-.dau-slider:focus-visible {
-  outline: none;
-}
-.dau-slider:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px rgba(24, 24, 27, 0.12);
+  background: var(--color-surface);
+  border: 2px solid var(--color-ink);
 }

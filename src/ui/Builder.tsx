@@ -51,8 +51,8 @@ function Workspace({ onShare }: { onShare: ShareProject }) {
     <CostContext.Provider value={cost}>
       <NodeActionsContext.Provider value={actions}>
         <div className="flex h-dvh flex-col">
-          <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4">
-            <Link href="/" className="text-[15px] font-semibold tracking-tight text-zinc-900">
+          <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface px-4">
+            <Link href="/" className="text-brand text-ink">
               StackPlanner
             </Link>
             <ShareButton onShare={onShare} />

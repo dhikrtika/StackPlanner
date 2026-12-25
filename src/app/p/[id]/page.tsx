@@ -15,7 +15,7 @@ async function SharedProject({ params }: { params: PageProps<"/p/[id]">["params"
 
 export default function SharedPage(props: PageProps<"/p/[id]">) {
   return (
-    <Suspense fallback={<p className="p-8 text-sm text-zinc-500">Loading shared canvas…</p>}>
+    <Suspense fallback={<p className="p-8 text-body text-muted">Loading shared canvas…</p>}>
       <SharedProject params={props.params} />
     </Suspense>
   );

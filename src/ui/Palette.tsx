@@ -15,9 +15,9 @@ export function Palette() {
   };
 
   return (
-    <aside className="flex w-52 shrink-0 flex-col gap-2 border-r border-zinc-200 bg-white p-3">
-      <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">Building blocks</h2>
-      <p className="text-xs text-zinc-500">Click to add, or drag onto the canvas.</p>
+    <aside className="flex w-52 shrink-0 flex-col gap-2 border-r border-line bg-surface p-3">
+      <h2 className="text-xs font-medium text-muted">Building blocks</h2>
+      <p className="text-xs text-muted">Click to add, or drag onto the canvas.</p>
       <ul className="flex flex-col gap-2">
         {NODE_KINDS.map((kind) => {
           const meta = NODE_KIND_META[kind];
@@ -30,14 +30,14 @@ export function Palette() {
                 onDragStart={(e) => onDragStart(e, kind)}
                 onClick={() => addNode(kind)}
                 aria-label={`Add ${meta.label}`}
-                className="flex w-full cursor-grab items-center gap-3 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-left hover:border-zinc-400 active:cursor-grabbing"
+                className="flex h-9 w-full cursor-grab items-center gap-2 rounded border border-control bg-surface px-4 text-left hover:border-ink active:cursor-grabbing"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-zinc-200" aria-hidden>
-                  <Glyph size={14} style={{ color: meta.color }} />
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden>
+                  <Glyph size={14} className="text-ink" />
                 </span>
                 <span className="flex flex-col">
-                  <span className="text-sm font-medium text-zinc-900">{meta.label}</span>
-                  <span className="text-xs text-zinc-500">{meta.hint}</span>
+                  <span className="text-strong text-ink">{meta.label}</span>
+                  <span className="text-xs text-muted">{meta.hint}</span>
                 </span>
               </button>
             </li>

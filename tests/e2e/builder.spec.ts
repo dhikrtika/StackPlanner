@@ -142,6 +142,6 @@ test("the zoom buttons stay light when the computer uses dark mode", async ({ pa
   };
 
   const light = await look("light");
-  expect(light.resting.backgroundColor).toBe("rgb(254, 254, 254)");
+  expect(light.resting.backgroundColor).toBe("rgb(255, 255, 255)");
   expect(await look("dark")).toEqual(light);
 });

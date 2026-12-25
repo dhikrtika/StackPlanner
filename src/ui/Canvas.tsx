@@ -52,16 +52,16 @@ export function Canvas() {
         onDrop={onDrop}
         deleteKeyCode={DELETE_KEYS}
         forceColorMode="light"
-        style={{ backgroundColor: "#FAFAF8" }}
+        style={{ backgroundColor: "var(--color-canvas)" }}
       >
         <Controls showInteractive={false} />
       </ReactFlow>
       <BottleneckBanner />
       {isHydrated && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-          <div className="max-w-sm rounded-xl border border-dashed border-zinc-300 bg-white/80 p-6 text-center">
-            <p className="font-medium text-zinc-900">Your canvas is empty</p>
-            <p className="mt-1 text-sm text-zinc-600">
+          <div className="max-w-sm rounded border border-dashed border-control bg-surface p-6 text-center">
+            <p className="font-medium text-ink">Your canvas is empty</p>
+            <p className="mt-1 text-body text-muted">
               Add a building block from the left, then drag from one card&apos;s right dot to another
               card&apos;s left dot to connect them.
             </p>
