@@ -56,9 +56,9 @@ export function planLine(result: NodeResult, overHint = false, separator = " · 
   return `${service.name}${separator}${service.paidPlan.name}`;
 }
 
-export function breakingPoint(dau: number, compact = false): string {
-  if (dau < 1) return "below 1 daily user";
+export function breakingPoint(dau: number, compact = false) {
   const count = roundAbout(dau);
-  if (count === 1) return "at about 1 daily user";
-  return `at about ${formatCount(count)} ${compact ? "DAU" : "daily users"}`;
+  const text = dau < 1 ? "below 1 daily user" : count === 1 ? "at about 1 daily user" : null;
+  if (!compact) return text ?? `at about ${formatCount(count)} daily users`;
+  return <>{!text && "at about "}<span className="tabular-nums text-xs font-medium text-ink">{text ?? `${formatCount(count)} DAU`}.</span></>;
 }

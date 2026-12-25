@@ -31,9 +31,7 @@ export function BottleneckBanner({ onResize }: { onResize: (bottom: number) => v
         <FlameIcon size={13} className="shrink-0 text-ink" />
         <span className="wrap-anywhere">
           {name} ({planLine(bottleneck, false, " ")}) runs out of {bottleneck.limitingMeter.runsOutOf} first,{" "}
-          <span className="tabular-nums text-xs font-medium text-ink">
-            {breakingPoint(bottleneck.breakingDau, true)}.
-          </span>
+          {breakingPoint(bottleneck.breakingDau, true)}
         </span>
       </p>
     </div>
