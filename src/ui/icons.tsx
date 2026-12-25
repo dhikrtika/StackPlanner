@@ -71,10 +71,10 @@ export const FlameIcon = (p: IconProps) => (
   </Icon>
 );
 
-export const XCircleIcon = (p: IconProps) => (
-  <Icon viewBox="0 0 13 13" strokeWidth="1.2" {...p}>
-    <circle cx="6.5" cy="6.5" r="4.88" /><path d="M4.8 4.8L8.2 8.2M8.2 4.8L4.8 8.2" />
-  </Icon>
+export const FitIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M1 6V1h5v1.5H2.5V6zm9-5h5v5h-1.5V2.5H10zM1 10h1.5v3.5H6V15H1zm12.5 0H15v5h-5v-1.5h3.5z" />
+  </svg>
 );
 
 export const TriangleIcon = (p: IconProps) => (

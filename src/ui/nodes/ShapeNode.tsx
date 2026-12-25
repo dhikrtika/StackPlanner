@@ -9,7 +9,7 @@ import { Cost, useCost } from "../cost";
 import type { CardData, FlowNode } from "../flowMapping";
 import { OverIcon, TriangleIcon } from "../icons";
 import { KindIcon, kindName } from "./KindIcon";
-import { STATUS_STYLE } from "./parts";
+import { statusLabels, STATUS_STYLE } from "./parts";
 
 const HANDLE_CLASS = "!h-[7px] !w-[7px] !min-h-0 !min-w-0 !border !border-control !bg-surface";
 
@@ -25,8 +25,6 @@ function Gauge({ percent, status, border, size }: { percent: number; status: Sta
   );
 }
 
-const spoken = { calm: "within limit", warn: "near limit", over: "over limit", none: "no limit" };
-
 function cardName(data: CardData, configured: boolean) {
   const group = NODE_KIND_META[data.kind].label;
   return !configured && data.label === group
@@ -39,7 +37,7 @@ export function cardDescription(data: CardData, result: NodeResult | undefined) 
   if (!result?.service) return `${name}, no service chosen`;
   const usage = result.percent === null ? "" : `, ${formatPercent(result.percent).replace("<", "less than ").replace("%", " percent")} full`;
   const amount = formatUSD(result.cost).slice(1).replace(/\.00$/, "");
-  return `${name}, ${spoken[result.status]}${usage}, ${amount} ${amount === "1" ? "dollar" : "dollars"} a month`;
+  return `${name}, ${result.status === "calm" ? "within limit" : statusLabels[result.status].toLowerCase()}${usage}, ${amount} ${amount === "1" ? "dollar" : "dollars"} a month`;
 }
 
 export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowNode>) {

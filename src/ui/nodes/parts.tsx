@@ -1,6 +1,8 @@
 import type { Status } from "@/core/costEngine";
 import { formatPercent } from "@/core/format";
-import { TriangleIcon, XCircleIcon } from "../icons";
+import { TriangleIcon, OverIcon } from "../icons";
+
+export const statusLabels = { calm: "OK", warn: "Near limit", over: "Over limit", none: "No limit" };
 
 /** Calm is grey on purpose, never green. */
 export const STATUS_STYLE: Record<Status, { bar: string; text: string }> = {
@@ -14,7 +16,7 @@ export function StatusPercent({ status, percent }: { status: Status; percent: nu
   return (
     <span className={`flex items-center gap-1 tabular-nums text-xs font-medium ${STATUS_STYLE[status].text}`}>
       {status === "warn" && <TriangleIcon size={11} />}
-      {status === "over" && <XCircleIcon size={11} />}
+      {status === "over" && <OverIcon size={11} />}
       {formatPercent(percent)}
     </span>
   );

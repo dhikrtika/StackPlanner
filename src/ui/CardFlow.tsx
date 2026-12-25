@@ -7,6 +7,7 @@ import {
 import { useLayoutEffect, useMemo, useState } from "react";
 import { cardSize, fitCards, minimumZoom } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
+import { FitIcon } from "./icons";
 import { kindName } from "./nodes/KindIcon";
 import { CardTooltip } from "./nodes/CardTooltip";
 import { useCost } from "./cost";
@@ -70,18 +71,15 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
 
   const fitted = useMemo(() => fitCards(points, width, height, minZoom, bannerBottom),
     [points, width, height, bannerBottom, minZoom]);
-  const fit = () => {
-    if (fitted) void setViewport(fitted.viewport);
-  };
+  const fit = () => fitted && void setViewport(fitted.viewport);
 
   const cost = useCost();
   const results = useMemo(() => new Map(cost.nodes.map(n => [n.nodeId, n])), [cost]);
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
   const displayed = useMemo(() => {
-    const size = cardSize(zoom);
-    const width = size.width / zoom;
-    const height = size.height / zoom;
+    const { width: w, height: h } = cardSize(zoom);
+    const width = w / zoom, height = h / zoom;
     const measured = { width: Math.round(width), height: Math.round(height) };
     return nodes.map(node => ({
       ...node, width, height, measured, ariaLabel: cardDescription(node.data, results.get(node.id)),
@@ -117,9 +115,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
       {anchor && active && <CardTooltip anchor={anchor} kind={kindName(active.data.componentKind)} />}
       <Controls showInteractive={false} showFitView={false} orientation={fitted?.horizontal ? "horizontal" : "vertical"}>
         <ControlButton className="react-flow__controls-fitview" title="Fit View" aria-label="Fit View" onClick={fit}>
-          <svg viewBox="0 0 16 16" aria-hidden>
-            <path d="M1 6V1h5v1.5H2.5V6zm9-5h5v5h-1.5V2.5H10zM1 10h1.5v3.5H6V15H1zm12.5 0H15v5h-5v-1.5h3.5z" />
-          </svg>
+          <FitIcon />
         </ControlButton>
       </Controls>
     </ReactFlow>

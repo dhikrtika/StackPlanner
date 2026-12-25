@@ -7,7 +7,7 @@ import { NODE_KIND_META } from "@/shared/constants";
 import type { PlanChoice } from "@/shared/types";
 import { Cost, summaryLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
-import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, XCircleIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, OverIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
@@ -53,7 +53,7 @@ function SummaryLine({ result }: { result: NodeResult }) {
   const style = STATUS_STYLE[result.status];
   return (
     <span className="flex items-center gap-1.5 text-strong">
-      {result.status === "over" && <XCircleIcon className={style.text} size={13} />}
+      {result.status === "over" && <OverIcon className={style.text} size={13} />}
       {result.status === "warn" && <TriangleIcon className={style.text} size={13} />}
       {result.status === "calm" && <CheckIcon size={13} />}
       {summaryLine(result)}
