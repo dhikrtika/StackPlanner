@@ -530,6 +530,67 @@ describe("safe upgrades", () => {
     expect(storage.data).toEqual(initial);
   });
 
+  it("keeps saving blocked after a refused first read succeeds on the second hydrate", () => {
+    const text = serializeProject(saved);
+    const storage = memoryStorage({ [project]: text });
+    storage.refuse.getItem = project;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    delete storage.refuse.getItem;
+    store.getState().hydrate();
+    store.getState().addNode("llm");
+    expect(storage.getItem(project)).toBe(text);
+  });
+
+  it.each([["v3", JSON.stringify(saved, null, 2)], ["v2", v2]])("backs up the exact %s save made after queueing", (_, text) => {
+    const storage = memoryStorage({ [project]: serializeProject(full) });
+    expect(queueImport(shared, storage)).toBe(true);
+    storage.setItem(project, text);
+    createCanvasStore(storage).getState().hydrate();
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe(text);
+    expect(savedProject(storage)).toEqual(shared);
+    expect(storage.getItem(pendingImport)).toBeNull();
+  });
+
+  it.each(["setItem", "getItem"] as const)("defers the import when backup %s is refused", (method) => {
+    const storage = memoryStorage({ [project]: serializeProject(full) });
+    expect(queueImport(shared, storage)).toBe(true);
+    const text = serializeProject(saved);
+    storage.setItem(project, text);
+    const initial = new Map(storage.data);
+    storage.refuse[method] = STORAGE_KEYS.backup;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("save-failed");
+    expect(store.getState().nodes.map((node) => node.id)).toEqual(["a", "b"]);
+    delete storage.refuse[method];
+    store.getState().addNode("llm");
+    expect(storage.data).toEqual(initial);
+
+    const refreshed = createCanvasStore(storage);
+    refreshed.getState().hydrate();
+    expect(refreshed.getState().notice).toBe("imported");
+    expect(savedProject(storage)).toEqual(shared);
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe(text);
+    expect(storage.getItem(pendingImport)).toBeNull();
+  });
+
+  it("opens the import without rewriting an identical backup", () => {
+    const storage = memoryStorage({ [project]: serializeProject(saved) });
+    expect(queueImport(shared, storage)).toBe(true);
+    storage.refuse.setItem = STORAGE_KEYS.backup;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("imported");
+    expect(savedProject(storage)).toEqual(shared);
+  });
+
+  it("keeps the previous backup when no import is waiting", () => {
+    const storage = memoryStorage({ [project]: serializeProject(saved), [STORAGE_KEYS.backup]: v1 });
+    createCanvasStore(storage).getState().hydrate();
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe(v1);
+  });
+
   it("protects the local original when an import is waiting", () => {
     const storage = memoryStorage({ [project]: v2, [pendingImport]: JSON.stringify(full) });
     createCanvasStore(storage).getState().hydrate();
