@@ -473,6 +473,51 @@ describe("safe upgrades", () => {
     expect(storage.data).toEqual(initial);
   });
 
+  it.each(["refused backup", "old tab"])("defers a queued import until refresh after a blocked save (%s)", (route) => {
+    const storage = memoryStorage();
+    const store = createCanvasStore(storage);
+    if (route === "refused backup") {
+      storage.setItem(project, v2);
+      expect(queueImport(shared, storage)).toBe(true);
+      storage.refuse.setItem = before;
+    }
+    store.getState().hydrate();
+    if (route === "old tab") storage.setItem(project, v2);
+    store.getState().addNode("frontend");
+    store.getState().addNode("llm");
+    expect(storage.getItem(project)).toBe(v2);
+    expect(store.getState().notice).toBe("save-failed");
+    if (route === "old tab") expect(queueImport(shared, storage)).toBe(true);
+    store.getState().dismissNotice();
+    delete storage.refuse.setItem;
+    const initial = new Map(storage.data);
+    const state = store.getState();
+
+    store.getState().hydrate();
+    expect(store.getState()).toEqual({ ...state, notice: "save-failed" });
+    expect(storage.data).toEqual(initial);
+
+    const refreshed = createCanvasStore(storage);
+    refreshed.getState().hydrate();
+    expect(refreshed.getState().notice).toBe("imported");
+    expect(savedProject(storage)).toEqual(shared);
+    expect(storage.getItem(pendingImport)).toBeNull();
+    expect(storage.getItem(before)).toBe(v2);
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe(v2);
+  });
+
+  it.each(["missing", "unreadable"])("checks a %s canvas before saving an edit", (condition) => {
+    const storage = memoryStorage({ [project]: serializeProject(saved) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    if (condition === "missing") storage.removeItem(project);
+    else storage.refuse.getItem = project;
+    store.getState().setWorkload({ dau: 42 });
+    delete storage.refuse.getItem;
+    expect(store.getState().notice).toBe(condition === "missing" ? null : "save-failed");
+    expect(savedProject(storage)).toEqual(condition === "missing" ? { ...saved, workload: { ...saved.workload, dau: 42 } } : saved);
+  });
+
   it("keeps the original and queued import when writing the upgrade backup is refused", () => {
     const storage = memoryStorage({ [project]: v2, [pendingImport]: serializeProject(shared) });
     const initial = new Map(storage.data);
