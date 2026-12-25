@@ -31,6 +31,7 @@ it("splits daily demand and finds SQL saturation without a cache", () => {
   expect(nodes.db!.percent).toBeCloseTo(231.48);
   expect(nodes.db!.status).toBe("over");
   expect(nodes.db!.breaksAt).toBeCloseTo(432_000);
+  expect(nodes.db!.fallsBehindAt).toBeNull();
   expect(targets.fullest).toEqual({ pass: false, id: "db" });
 });
 
@@ -105,16 +106,26 @@ it.each([
     line("f", "lb"), line("lb", "a", { share: a, calls: 4 }), line("lb", "b", { share: b }),
   ]);
   const roots = run([{ ...front, id: "a", share: a }, { ...front, id: "b", share: b }], []);
-  for (const r of [split, roots]) {
+  for (const [r, ids] of [[split, ["lb"]], [roots, ["a", "b"]]] as const) {
     expect(r.nodes.a!.peak.total).toBeCloseTo(fraction === 0.7 ? 810.19 : 1157.407407 * fraction);
     expect(r.nodes.b!.peak.total).toBeCloseTo(fraction === 0.7 ? 347.22 : 1157.407407 * (1 - fraction));
-    expect(r.problems.some((p) => p.kind === "shares")).toBe(issue);
+    expect(r.problems).toEqual(issue ? [{ kind: "shares", ids }] : []);
   }
 });
 
 const queued = [front, queue, worker];
 const feed = [line("f", "q"), line("q", "w")];
 const perSecond = { users: 86_400, requestsPerUser: 30 };
+
+it("reports a worker line's average and capped peak for reads and writes", () => {
+  const r = run([...queued, sql], [...feed, line("w", "db", { calls: 2 })], { ...perSecond, readShare: 0.75 });
+  const sent = r.lines.find((l) => l.from === "w" && l.to === "db")!;
+  expect(sent.average).toMatchObject({ reads: 45, writes: 15, total: 60 });
+  expect(sent.peak).toMatchObject({ reads: 150, writes: 50, total: 200 });
+  const reads = "112.5 × (1 − 0) × (100 / 150) × 2";
+  const writes = "37.5 × (100 / 150) × 2";
+  expect(sent.peak.steps).toEqual({ reads, writes, total: `${reads} + ${writes}` });
+});
 
 it.each([[30, "ok", true], [70, "near", true], [100, "near", false], [120, "over", false]] as const)(
   "judges queue-only work by average %i but displays peak and caps both streams", (requestsPerUser, status, pass) => {
@@ -155,16 +166,27 @@ it("reports missing, self and unreached parts without discarding valid results",
   expect(r.nodes.db!.peak.total).toBe(0);
   expect(r.singlePoints).toEqual(["q"]);
   expect(r.problems.map((p) => p.kind).sort()).toEqual(["missing", "missing", "self", "self", "unreached"]);
+  expect(r.problems).toContainEqual({ kind: "missing", ids: ["x", "w"] });
+  expect(r.problems).toContainEqual({ kind: "missing", ids: ["q", "y"] });
+  expect(r.problems).toContainEqual({ kind: "unreached", ids: ["db"] });
+});
+
+it("leaves the single-point target undecided when a cycle blocks every downstream part", () => {
+  const r = run([front, cache, sql, queue], [
+    line("f", "cache"), line("cache", "db"), line("db", "cache"), line("db", "q"),
+  ]);
+  expect(r.targets.singlePoint).toBeNull();
 });
 
 it("suppresses cycles and descendants, retaining all costs and independent traffic", () => {
   const r = run([front, cache, sql, queue, part("z", "auth", null, 1, 700)], [
     line("f", "cache"), line("cache", "db"), line("db", "cache"), line("db", "q"), line("f", "q"), line("f", "z"),
   ]);
-  expect(r.problems.some((p) => p.kind === "cycle")).toBe(true);
+  expect(r.problems).toEqual([{ kind: "cycle", ids: ["cache", "db", "q"] }]);
   expect(r.nodes).toMatchObject({ cache: null, db: null, q: null });
   expect(r.nodes.z!.peak.total).toBeCloseTo(1157.41);
   expect(r.targets.fullest).toBeNull();
+  expect(r.targets.singlePoint).toEqual({ pass: false, id: "z" });
   expect(r.totalCost).toBe(900);
   expect(r.targets.cost).toEqual({ id: "z", pass: false });
 });
@@ -287,6 +309,7 @@ it("splits the remainder among multiple omitted shares and ignores invalid endpo
     line("lb", "lb"), line("lb", "missing"),
   ], { ...perSecond, requestsPerUser: 20 });
   expect(r.nodes.a!.peak.total).toBeCloseTo(60);
+  expect(r.lines.find((l) => l.from === "lb" && l.to === "a")!.peak.total).toBeCloseTo(60);
   expect(r.nodes.b!.peak.total).toBeCloseTo(20);
   expect(r.nodes.db!.peak.total).toBeCloseTo(20);
 });
@@ -300,7 +323,7 @@ it("does not mistake a tiny parallel path for a permanent ceiling", () => {
 it("explains the demand needed to saturate a part without dividing by null", () => {
   const r = run([front, sql], [line("f", "db")]);
   expect(r.nodes.f!.steps.percent).not.toContain("/ null");
-  expect(r.nodes.db!.steps.breaksAt).toContain("500 / 1");
+  expect(r.nodes.db!.steps.breaksAt).toBe("peak (500 / 1) × 86400 / 20 / 5");
 });
 
 it("finds the first crossing before a second cap changes the mix and lowers demand", () => {
@@ -376,6 +399,8 @@ it("explains the worker capacity and the average used for judgment", () => {
   const w = run(queued, feed, perSecond).nodes.w!;
   expect(w.steps.capacity).toBe("2 × 50");
   expect(w.steps.judgedPercent).toContain("average 30 / 100");
+  expect(w.steps.backlog).toBe("max(0, 150 − 100)");
+  expect(w.steps.breaksAt).toBe("average (100 / 1) × 86400 / 30 / 1");
 });
 
 it("caps both periods when a queue itself is fed only by a queue", () => {
