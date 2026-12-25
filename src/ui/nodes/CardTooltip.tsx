@@ -24,6 +24,7 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
   const resource = meter && meter[0].toUpperCase() + meter.slice(1);
   useLayoutEffect(() => {
     const tip = ref.current!;
+    const canvas = anchor.closest(".react-flow")!;
     const label = anchor.querySelector<HTMLElement>('[data-row="name"]')!;
     const previous = anchor.getAttribute("aria-describedby");
     anchor.setAttribute("aria-describedby", [previous, id].filter(Boolean).join(" "));
@@ -35,10 +36,17 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
       if (name.current && name.current.textContent !== full) name.current.textContent = full;
       const box = anchor.getBoundingClientRect();
       const { width, height } = tip.getBoundingClientRect();
-      const left = Math.min(innerWidth - width, box.left + (box.width - width) / 2);
-      const top = box.bottom + 8 + height <= innerHeight ? box.bottom + 8 : box.top - 6 - height;
-      tip.style.left = Math.max(0, left) + "px";
-      tip.style.top = Math.max(0, Math.min(innerHeight - height, top)) + "px";
+      const area = canvas.getBoundingClientRect();
+      const fitsX = width <= area.width;
+      const fitsY = height <= area.height;
+      const left = fitsX ? area.left : 0;
+      const right = fitsX ? area.right : innerWidth;
+      const top = fitsY ? area.top : 0;
+      const bottom = fitsY ? area.bottom : innerHeight;
+      const center = box.left + (box.width - width) / 2;
+      const y = box.bottom + 8 + height <= bottom ? box.bottom + 8 : box.top - 6 - height;
+      tip.style.left = Math.max(left, Math.min(right - width, center)) + "px";
+      tip.style.top = Math.max(top, Math.min(bottom - height, y)) + "px";
       frame = requestAnimationFrame(place);
     }
     place();
