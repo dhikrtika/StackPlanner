@@ -129,3 +129,8 @@ body .react-flow .react-flow__attribution a:focus-visible {
   background: var(--color-surface);
   border: 2px solid var(--color-ink);
 }
+
+body .react-flow .react-flow__node-card:focus-visible {
+  border-radius: 4px;
+  outline-offset: 4px;
+}

@@ -22,6 +22,11 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await expect(card).toHaveAttribute("data-status", state);
     const box = (await card.boundingBox())!;
     expect([box.width, box.height]).toEqual([188, 77]);
+    const icon = (await card.locator("[data-icon]").boundingBox())!;
+    expect([icon.x - box.x, icon.y - box.y, icon.width, icon.height]).toEqual([11, 24.5, 36, 28]);
+    const outline = card.locator("svg[width='188'] rect");
+    await expect(outline).toHaveAttribute("stroke-width", state === "over" ? "2" : "1.5");
+    await expect(card.locator("[data-row]")).toHaveCount(shown === null ? 2 : 3);
     for (const row of await card.locator("[data-row]").all()) {
       expect((await row.boundingBox())!.x - box.x).toBe(56);
     }
@@ -34,7 +39,8 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await expect(status.locator("svg")).toHaveCount(state === "calm" ? 0 : 1);
     if (state !== "calm") await expect(status.locator("svg > :first-child")).toHaveJSProperty("localName", state === "warn" ? "path" : "circle");
     const line = gauge.getByTestId("limit");
-    expect((await line.boundingBox())!.y - box.y).toBe(23);
+    const mark = (await line.boundingBox())!;
+    expect([mark.y - box.y, mark.width, mark.height]).toEqual([23, 12, 2]);
     await expect(line).toHaveCSS("background-color", state === "over" ? "rgb(255, 255, 255)" : "rgb(22, 32, 28)");
     const level = gauge.getByTestId("level");
     if (height === 0) await expect(level).toHaveCount(0);
@@ -45,6 +51,8 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
       await expect(level).toHaveCSS("background-color", { calm: "rgb(110, 123, 116)", warn: "rgb(143, 78, 0)", over: "rgb(168, 45, 16)" }[state]);
     }
     await card.click();
+    await expect(outline).toHaveAttribute("stroke-width", "2.5");
+    await expect(outline).toHaveCSS("stroke", "rgb(22, 32, 28)");
     await expect(page.getByTestId("inspector").getByText(shown + "%", { exact: true })).toBeVisible();
     expect(await card.boundingBox()).toEqual(box);
   }

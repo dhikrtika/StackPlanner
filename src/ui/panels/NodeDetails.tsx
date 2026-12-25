@@ -12,8 +12,6 @@ import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
 
-export const SERVICE_SELECT_ID = "service-select";
-
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
 /** Character budget for a single formula row. */
@@ -233,7 +231,6 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
         <SectionLabel>Service &amp; plan</SectionLabel>
         <div className="relative">
           <select
-            id={SERVICE_SELECT_ID}
             aria-label="Service"
             value={service?.id ?? ""}
             onChange={(e) => setService(node.id, e.target.value === "" ? null : e.target.value)}

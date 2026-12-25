@@ -65,13 +65,6 @@ export const KIND_ICONS: Record<NodeKind, (p: IconProps) => ReactNode> = {
   llm: ChipIcon,
 };
 
-export const GlobeIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-  </Icon>
-);
-
 export const FlameIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5.5 1-8.5Z" />
@@ -79,28 +72,28 @@ export const FlameIcon = (p: IconProps) => (
 );
 
 export const XCircleIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="m15 9-6 6M9 9l6 6" />
+  <Icon viewBox="0 0 13 13" strokeWidth="1.2" {...p}>
+    <circle cx="6.5" cy="6.5" r="4.88" /><path d="M4.8 4.8L8.2 8.2M8.2 4.8L4.8 8.2" />
   </Icon>
 );
 
 export const TriangleIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-    <path d="M12 9v4M12 17h.01" />
+  <Icon viewBox="0 0 13 13" strokeWidth="1.15" {...p}>
+    <path d="M6.5 1.78L11.37 10.56H1.62Z" /><path d="M6.5 5.11V7.71" />
+    <circle cx="6.5" cy="9.18" r=".65" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const OverIcon = (p: IconProps) => (
+  <Icon viewBox="0 0 13 13" strokeWidth="1.2" {...p}>
+    <circle cx="6.5" cy="6.5" r="4.88" /><path d="M6.5 4.06V6.98" />
+    <circle cx="6.5" cy="8.93" r=".69" fill="currentColor" stroke="none" />
   </Icon>
 );
 
 export const CheckIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="m5 12 5 5L20 7" />
-  </Icon>
-);
-
-export const PlusIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M12 5v14M5 12h14" />
+  <Icon viewBox="0 0 13 13" strokeWidth="1.2" {...p}>
+    <circle cx="6.5" cy="6.5" r="4.88" /><path d="M4.22 6.66L5.68 8.12L8.77 4.87" />
   </Icon>
 );
 
