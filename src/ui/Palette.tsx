@@ -30,7 +30,7 @@ export function Palette() {
                 onDragStart={(e) => onDragStart(e, kind)}
                 onClick={() => addNode(kind)}
                 aria-label={`Add ${meta.label}`}
-                className="flex h-9 w-full cursor-grab items-center gap-2 rounded border border-control bg-surface px-4 text-left hover:border-ink active:cursor-grabbing"
+                className="flex h-11 w-full cursor-grab items-center gap-2 rounded border border-control bg-surface px-4 text-left hover:border-ink active:cursor-grabbing"
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden>
                   <Glyph size={14} className="text-ink" />
