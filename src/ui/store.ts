@@ -46,15 +46,21 @@ function browserStorage(): StorageLike | null {
 // If storage refuses both ways to clear an import, remember it across stores on this page.
 const consumedImports = new WeakMap<StorageLike, string>();
 
-function takeImport(storage: StorageLike): Project | null {
+function takeImport(storage: StorageLike, saved: string | null): Project | { blocked: Project } | null {
   const key = STORAGE_KEYS.pendingImport;
   const pending = tryStorage(() => storage.getItem(key))?.value;
   if (!pending || pending === consumedImports.get(storage)) return null;
+  const imported = parseProject(pending);
+  if (imported.ok && saved !== null) {
+    const backedUp = tryStorage(() => {
+      if (storage.getItem(STORAGE_KEYS.backup) !== saved) storage.setItem(STORAGE_KEYS.backup, saved);
+    });
+    if (!backedUp) return { blocked: imported.project };
+  }
   // A blank value survives refresh without replaying the import over saved edits.
   const cleared = tryStorage(() => storage.removeItem(key)) || tryStorage(() => storage.setItem(key, ""));
   if (cleared) consumedImports.delete(storage);
   else consumedImports.set(storage, pending);
-  const imported = parseProject(pending);
   return imported.ok ? imported.project : null;
 }
 
@@ -120,7 +126,13 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         }
 
         // Duplicate & edit can arrive even if we hydrated before.
-        const imported = takeImport(storage);
+        const imported = takeImport(storage, saved);
+        if (imported && "blocked" in imported) {
+          const canvas = result?.ok ? result.project : imported.blocked;
+          saveBlocked = true;
+          set({ ...(!get().isHydrated && projectToFlow(canvas)), isHydrated: true, notice: "save-failed" });
+          return;
+        }
         if (!imported && get().isHydrated) return;
 
         let project = imported;
@@ -135,10 +147,10 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         lastSaved = saved;
         if (result?.ok) {
           project ??= result.project;
-        } else if (saved !== null) {
+        } else if (saved !== null && !imported) {
           if (!tryStorage(() => storage.setItem(STORAGE_KEYS.backup, saved))) {
             saveBlocked = true;
-          } else if (!imported) {
+          } else {
             tryStorage(() => storage.setItem(STORAGE_KEYS.corruptRecovery, "1"));
             if (tryStorage(() => storage.removeItem(STORAGE_KEYS.project))) lastSaved = null;
             project = emptyProject();
