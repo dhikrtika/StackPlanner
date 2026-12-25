@@ -479,6 +479,18 @@ it("finds the first crossing on a short rise before a later sustained overload",
   expect.soft(nodes.db!.breaksAt).toBeCloseTo(150, 7);
 });
 
+it("finds the final worker's first overload between coarse demand samples", () => {
+  const a = cappedBranch("a", "reads", 1, 80, 200);
+  const b = cappedBranch("b", "writes", 5, 400, 200);
+  const components = [front, ...a.components, ...b.components, writeThrough, part("db", "sql", 286),
+    part("out", "queue"), part("end", "worker", 286)];
+  const lines = [...a.lines, ...b.lines, line("cache", "db"), line("f", "db", { calls: 0.048 }),
+    line("db", "out"), line("out", "end")];
+  const end = run(components, lines, { requestsPerUser: 86_400, peakFactor: 2 }).nodes.end!;
+  expect.soft(end.breaksAt).toBeCloseTo(207.69931, 5);
+  expect.soft(end.fallsBehindAt).toBeCloseTo(103.84966, 5);
+});
+
 it("reroutes a balancer's entire share to the remaining server on failure", () => {
   const components = [front, balancer, servers[0], { ...servers[1], units: 2 }, { ...sql, units: 2 }];
   const lines = [line("f", "lb"), line("lb", "a", { share: 1 }), line("lb", "b"),
@@ -487,6 +499,25 @@ it("reroutes a balancer's entire share to the remaining server on failure", () =
   expect(r.nodes.b!.peak.total).toBe(0);
   expect(r.singlePoints).toEqual([]);
   expect(run(components, lines.slice(0, -1)).singlePoints).toEqual(["a"]);
+});
+
+it("reroutes traffic through a nested balancer when its active server fails", () => {
+  const components = [front, balancer, part("inner", "loadBalancer", null, 2),
+    servers[0], { ...servers[1], units: 2 }, { ...sql, units: 2 }];
+  const lines = [line("f", "lb"), line("lb", "inner"), line("inner", "a", { share: 1 }), line("inner", "b"),
+    line("a", "db"), line("b", "db")];
+  const r = run(components, lines);
+  expect.soft(r.singlePoints).toEqual([]);
+  expect.soft(r.targets.singlePoint).toEqual({ pass: true, id: null });
+});
+
+it("reroutes traffic when the only remaining server has an explicit zero share", () => {
+  const components = [front, balancer, servers[0], { ...servers[1], units: 2 }, { ...sql, units: 2 }];
+  const lines = [line("f", "lb"), line("lb", "a", { share: 1 }), line("lb", "b", { share: 0 }),
+    line("a", "db"), line("b", "db")];
+  const r = run(components, lines);
+  expect.soft(r.singlePoints).toEqual([]);
+  expect.soft(r.targets.singlePoint).toEqual({ pass: true, id: null });
 });
 
 it("breaks a tie after summing a hundred fractional lines in either order", () => {
