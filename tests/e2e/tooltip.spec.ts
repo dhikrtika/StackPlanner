@@ -283,3 +283,35 @@ test("token services explain the lack of a free tier", async ({ page }) => {
   await expect(page.getByRole("tooltip")).toContainText("No free tier, pay per token");
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/token.png" });
 });
+
+test("open details follow viewport movement and user changes, then release the description", async ({ page }) => {
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+  await page.goto("/app");
+  const node = page.locator(".react-flow__node").first();
+  const users = page.getByRole("textbox", { name: "Daily active users" });
+  await users.fill("1000");
+  const previous = await node.getAttribute("aria-describedby");
+  await node.hover();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toContainText("120%");
+  await page.keyboard.press("Enter");
+  await expect.soft(tip).toContainText("24%");
+  const y = (await tip.boundingBox())!.y;
+  await page.locator(".react-flow__viewport").evaluate(el => el.style.translate = "0 10px");
+  await expect.soft.poll(async () => (await tip.boundingBox())?.y).toBeCloseTo(y + 10);
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  expect(await node.getAttribute("aria-describedby")).toBe(previous);
+});
+
+test("shared handles cannot start a connection by dragging", async ({ page }) => {
+  await shared(page);
+  const from = (await page.locator(".react-flow__handle.source").first().boundingBox())!;
+  const to = (await page.locator(".react-flow__handle.target").last().boundingBox())!;
+  await page.mouse.move(from.x + 3, from.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 3, to.y + 3, { steps: 12 });
+  await expect(page.locator(".react-flow__connection-path")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+});

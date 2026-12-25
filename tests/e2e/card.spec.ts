@@ -142,3 +142,23 @@ test("the largest saved workload leaves room between text and gauge", async ({ p
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth === 114)).toBe(true);
   }
 });
+
+test("selection preserves gauge colors, divider and ink for OK usage", async ({ page }) => {
+  const nodes = [0, 1, 2].map(i => ({ id: String(i), label: "Main", x: 40, y: 50 + i * 105,
+    kind: ["sql", "server", "serverless"][i], service: ["supabase", "render", "vercel-functions"][i], plan: "free" }));
+  const workload = { ...defaults.workload, dau: 7000 };
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
+  await page.goto("/app");
+  await expect(page.getByTestId("canvas-card")).toHaveCount(3);
+  for (const card of await page.getByTestId("canvas-card").all()) {
+    const level = card.getByTestId("level");
+    const color = await level.evaluate(el => getComputedStyle(el).backgroundColor);
+    await card.click();
+    await expect(card.locator("svg[width='188'] rect")).toHaveAttribute("stroke-width", "2.5");
+    expect.soft(await level.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(color);
+    expect.soft(await card.getByTestId("gauge").evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe("1px");
+    if (await card.getAttribute("data-status") === "calm") {
+      expect.soft(await card.locator('[data-row="status"]').evaluate(el => getComputedStyle(el).color)).toBe("rgb(22, 32, 28)");
+    }
+  }
+});
