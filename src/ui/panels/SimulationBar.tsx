@@ -10,7 +10,6 @@ import {
   sliderToDau,
 } from "@/core/format";
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
-import type { Workload } from "@/shared/types";
 import { Cost, useCost } from "../cost";
 import { PencilIcon, UsersIcon } from "../icons";
 import { useCanvas } from "../storeContext";
@@ -128,7 +127,7 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
   );
 }
 
-const ASSUMPTIONS: { key: Exclude<keyof Workload, "dau">; label: string }[] = [
+const ASSUMPTIONS: { key: Exclude<keyof typeof WORKLOAD_MAX, "dau">; label: string }[] = [
   { key: "requestsPerUser", label: "req/user/day" },
   { key: "aiCallsPerUser", label: "AI calls/user" },
   { key: "tokensIn", label: "tokens in" },
@@ -146,7 +145,7 @@ export function SimulationBar() {
         <span className="flex items-center gap-1.5 text-xs text-zinc-500">
           <UsersIcon size={12} /> Daily active users
         </span>
-        <label className="flex h-[30px] w-[136px] items-center gap-1.5 rounded-md border border-zinc-300 bg-white pl-2 pr-2.5 focus-within:border-zinc-900">
+        <label className="flex h-[30px] w-[136px] items-center gap-0.5 rounded-md border border-zinc-300 bg-white pl-2 pr-2.5 focus-within:border-zinc-900">
           <AmountInput
             label="Daily active users"
             value={workload.dau}

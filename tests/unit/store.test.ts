@@ -4,6 +4,7 @@ import { serializeProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import type { Project } from "@/shared/types";
 import { createCanvasStore, queueImport, type StorageLike } from "@/ui/store";
+import { defaults, full, kinds, looks, oldAtSize, v1, v2 } from "../canvases";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -30,20 +31,18 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 const saved: Project = {
-  version: 2,
+  ...defaults,
   nodes: [
     { id: "a", kind: "frontend", label: "Web", x: 0, y: 0, service: null, plan: "free" },
-    { id: "b", kind: "backend", label: "API", x: 200, y: 0, service: null, plan: "free" },
+    { id: "b", kind: "server", label: "API", x: 200, y: 0, service: null, plan: "free" },
   ],
   edges: [{ id: "e", source: "a", target: "b" }],
-  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 const shared: Project = {
-  version: 2,
+  ...defaults,
   nodes: [{ id: "s", kind: "llm", label: "Gemini", x: 50, y: 50, service: null, plan: "free" }],
   edges: [],
-  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 function savedProject(storage: StorageLike): Project {
@@ -73,7 +72,7 @@ describe("hydration and auto-save", () => {
     store.getState().hydrate();
     expect(store.getState()).toMatchObject({ isHydrated: true, notice: null, nodes: [] });
     store.getState().addNode("database", { x: 5, y: 7 });
-    expect(savedProject(storage).nodes).toEqual([expect.objectContaining({ kind: "database", x: 5, y: 7, service: null, plan: "free" })]);
+    expect(savedProject(storage).nodes).toEqual([expect.objectContaining({ kind: "sql", x: 5, y: 7, service: null, plan: "free" })]);
   });
 
   it("backs up a corrupt save, starts fresh and shows a notice", () => {
@@ -84,7 +83,7 @@ describe("hydration and auto-save", () => {
     expect(storage.getItem(STORAGE_KEYS.corruptRecovery)).toBe("1");
     expect(store.getState().nodes).toEqual([]);
     expect(store.getState().notice).toBe("reset-corrupt");
-    expect(savedProject(storage)).toEqual({ version: 2, nodes: [], edges: [], workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 } });
+    expect(savedProject(storage)).toEqual({ ...defaults, nodes: [], edges: [] });
   });
 
   it("works with no storage at all", () => {
@@ -294,7 +293,7 @@ describe("Duplicate & edit", () => {
     expect(store.getState().notice).toBe("imported");
     store.getState().addNode("database");
     const edited = savedProject(storage);
-    expect(edited.nodes.map((n) => n.kind)).toEqual(["llm", "database"]);
+    expect(edited.nodes.map((n) => n.kind)).toEqual(["llm", "sql"]);
 
     if (restored) delete storage.refuse.removeItem;
     // A refresh keeps the same backing data but gives Storage a new object identity.
@@ -411,5 +410,247 @@ describe("Duplicate & edit", () => {
     store.getState().addNode("llm");
     store.getState().hydrate();
     expect(store.getState().nodes).toHaveLength(3);
+  });
+});
+
+describe("safe upgrades", () => {
+  const before = "stackplanner:project-before-v3";
+  const { project, pendingImport } = STORAGE_KEYS;
+
+  it.each([v1, v2])("backs up old text exactly once before saving %#", (text) => {
+    const storage = memoryStorage({ [project]: text });
+    const writes: string[] = [];
+    const write = storage.setItem;
+    storage.setItem = (key, value) => {
+      writes.push(key);
+      write(key, value);
+    };
+    createCanvasStore(storage).getState().hydrate();
+    expect(writes).toEqual([before, project]);
+    expect(storage.getItem(before)).toBe(text);
+    expect(savedProject(storage).version).toBe(3);
+    createCanvasStore(storage).getState().hydrate();
+    expect(writes).toEqual([before, project]);
+    storage.setItem(project, v1);
+    createCanvasStore(storage).getState().hydrate();
+    expect(writes.filter((key) => key === before)).toHaveLength(1);
+    expect(storage.getItem(before)).toBe(text);
+  });
+
+  it.each(["setItem", "getItem"] as const)("blocks saves when backup %s is refused", (method) => {
+    const storage = memoryStorage({ [project]: v1 });
+    storage.refuse[method] = before;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().nodes).toHaveLength(4);
+    expect(store.getState().notice).toBe("save-failed");
+    store.getState().dismissNotice();
+    store.getState().addNode("llm");
+    expect(storage.getItem(project)).toBe(v1);
+    expect(storage.data.has(before)).toBe(false);
+  });
+
+  it.each(["backup refused", "read refused", "newer canvas"])("keeps edits on a second hydrate with %s", (failure) => {
+    const storage = memoryStorage({ [project]: failure === "newer canvas" ? '{"version":4}' : v2 });
+    if (failure === "backup refused") storage.refuse.setItem = before;
+    else storage.setItem(pendingImport, serializeProject(shared));
+    if (failure === "read refused") storage.refuse.getItem = project;
+    const initial = new Map(storage.data);
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    store.getState().dismissNotice();
+    if (failure !== "backup refused") store.getState().addNode("frontend");
+    store.getState().addNode("llm");
+    const { nodes } = store.getState();
+    store.getState().onConnect({ source: nodes[0].id, target: nodes[nodes.length - 1].id, sourceHandle: null, targetHandle: null });
+    store.getState().setWorkload({ dau: 42 });
+    store.setState({ name: full.name, targets: full.targets });
+    const { edges, workload, name, targets } = store.getState();
+
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ nodes, edges, workload, name, targets });
+    expect(store.getState().notice).toBe(failure === "newer canvas" ? "newer" : "save-failed");
+    expect(storage.data).toEqual(initial);
+  });
+
+  it.each(["refused backup", "old tab"])("defers a queued import until refresh after a blocked save (%s)", (route) => {
+    const storage = memoryStorage();
+    const store = createCanvasStore(storage);
+    if (route === "refused backup") {
+      storage.setItem(project, v2);
+      expect(queueImport(shared, storage)).toBe(true);
+      storage.refuse.setItem = before;
+    }
+    store.getState().hydrate();
+    if (route === "old tab") storage.setItem(project, v2);
+    store.getState().addNode("frontend");
+    store.getState().addNode("llm");
+    expect(storage.getItem(project)).toBe(v2);
+    expect(store.getState().notice).toBe("save-failed");
+    if (route === "old tab") expect(queueImport(shared, storage)).toBe(true);
+    store.getState().dismissNotice();
+    delete storage.refuse.setItem;
+    const initial = new Map(storage.data);
+    const state = store.getState();
+
+    store.getState().hydrate();
+    expect(store.getState()).toEqual({ ...state, notice: "save-failed" });
+    expect(storage.data).toEqual(initial);
+
+    const refreshed = createCanvasStore(storage);
+    refreshed.getState().hydrate();
+    expect(refreshed.getState().notice).toBe("imported");
+    expect(savedProject(storage)).toEqual(shared);
+    expect(storage.getItem(pendingImport)).toBeNull();
+    expect(storage.getItem(before)).toBe(v2);
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe(v2);
+  });
+
+  it.each(["missing", "unreadable"])("checks a %s canvas before saving an edit", (condition) => {
+    const storage = memoryStorage({ [project]: serializeProject(saved) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    if (condition === "missing") storage.removeItem(project);
+    else storage.refuse.getItem = project;
+    store.getState().setWorkload({ dau: 42 });
+    delete storage.refuse.getItem;
+    expect(store.getState().notice).toBe(condition === "missing" ? null : "save-failed");
+    expect(savedProject(storage)).toEqual(condition === "missing" ? { ...saved, workload: { ...saved.workload, dau: 42 } } : saved);
+  });
+
+  it("keeps the original and queued import when writing the upgrade backup is refused", () => {
+    const storage = memoryStorage({ [project]: v2, [pendingImport]: serializeProject(shared) });
+    const initial = new Map(storage.data);
+    storage.refuse.setItem = before;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(storage.data).toEqual(initial);
+    expect(store.getState().notice).toBe("save-failed");
+    store.getState().addNode("llm");
+    expect(storage.data).toEqual(initial);
+  });
+
+  it("protects the local original when an import is waiting", () => {
+    const storage = memoryStorage({ [project]: v2, [pendingImport]: JSON.stringify(full) });
+    createCanvasStore(storage).getState().hydrate();
+    expect(storage.getItem(before)).toBe(v2);
+    expect(savedProject(storage)).toEqual(full);
+  });
+
+  it.each([false, true])("leaves newer text and any queued import untouched (queued %s)", (queued) => {
+    const storage = memoryStorage({ [project]: ' { "version": 4, "other": true } ' });
+    if (queued) storage.setItem(pendingImport, v1);
+    const initial = new Map(storage.data);
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ notice: "newer", isHydrated: true, nodes: [] });
+    store.getState().dismissNotice();
+    store.getState().addNode("frontend");
+    store.getState().hydrate();
+    expect(storage.data).toEqual(initial);
+  });
+
+  it("does not overwrite a newer save made while the builder was open", () => {
+    const storage = memoryStorage();
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    storage.setItem(project, '{"version":8}');
+    store.getState().addNode("frontend");
+    expect(storage.getItem(project)).toBe('{"version":8}');
+    expect(store.getState().notice).toBe("newer");
+  });
+
+  it.each([102_399, 102_400])("saves and refreshes every part from %i bytes", (bytes) => {
+    const old = oldAtSize(bytes);
+    const storage = memoryStorage({ [project]: JSON.stringify(old) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    store.getState().setWorkload({ dau: 4 });
+    const reopened = createCanvasStore(storage);
+    reopened.getState().hydrate();
+    expect(reopened.getState().notice).toBeNull();
+    expect(reopened.getState().workload.dau).toBe(4);
+    expect(savedProject(storage).nodes).toEqual(old.nodes);
+    expect(savedProject(storage).version).toBe(3);
+  });
+
+  it("retains lines with repeated IDs after refresh", () => {
+    const old = JSON.parse(v2);
+    old.edges[1].id = old.edges[0].id;
+    const storage = memoryStorage({ [project]: JSON.stringify(old) });
+    createCanvasStore(storage).getState().hydrate();
+    createCanvasStore(storage).getState().hydrate();
+    expect(savedProject(storage).edges).toEqual(old.edges);
+  });
+});
+
+describe("editing version 3", () => {
+  it("saves the four palette choices with their new kinds", () => {
+    const storage = memoryStorage();
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    for (const kind of ["frontend", "backend", "database", "llm"] as const) store.getState().addNode(kind);
+    expect(savedProject(storage).nodes.map((n) => n.kind)).toEqual(["frontend", "server", "sql", "llm"]);
+  });
+
+  it("keeps every hidden setting through service, plan, traffic and connection edits", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(full) });
+    const store = createCanvasStore(storage);
+    const { hydrate, setService, setPlan, setWorkload, onConnect } = store.getState();
+    hydrate();
+    const expected: Project = structuredClone(full);
+    const server = expected.nodes.find((node) => node.id === "server")!;
+
+    setService(server.id, "vercel-functions");
+    server.service = "vercel-functions";
+    server.kind = "serverless";
+    expect(savedProject(storage)).toStrictEqual(expected);
+    setPlan(server.id, "paid");
+    server.plan = "paid";
+    expect(savedProject(storage)).toStrictEqual(expected);
+    setWorkload({ dau: 42 });
+    expected.workload.dau = 42;
+    expect(savedProject(storage)).toStrictEqual(expected);
+    onConnect({ source: "cdn", target: server.id, sourceHandle: null, targetHandle: null });
+    expected.edges.push({ id: expect.any(String), source: "cdn", target: server.id });
+    expect(savedProject(storage)).toStrictEqual(expected);
+  });
+
+  it.each([{ name: full.name }, { targets: full.targets }])("saves a standalone change to %o", (patch) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(saved) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    store.setState(patch);
+    expect(savedProject(storage)).toStrictEqual({ ...saved, ...patch });
+  });
+
+  it("keeps all hidden settings after a move and refresh", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(full) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().nodes.map((n) => n.data.kind)).toEqual(looks);
+    const position = { x: -85, y: 320 };
+    store.getState().onNodesChange(new NodeChangeset([{ type: "position", id: "cdn", position }]));
+    const expected = structuredClone(full);
+    Object.assign(expected.nodes[1], position);
+    expect(savedProject(storage)).toStrictEqual(expected);
+    createCanvasStore(storage).getState().hydrate();
+    expect(savedProject(storage)).toStrictEqual(expected);
+  });
+
+  it("switches service families in both directions and leaves unrelated kinds intact", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify(full) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    for (const id of kinds) {
+      store.getState().setService(id, looks[kinds.indexOf(id)] === "database" ? "upstash-redis" : "vercel-functions");
+    }
+    expect(savedProject(storage).nodes.map((n) => n.kind)).toEqual(
+      kinds.map((k) => k === "server" ? "serverless" : k === "sql" ? "nosql" : k),
+    );
+    for (const id of kinds) store.getState().setService(id, null);
+    expect(savedProject(storage).nodes.map((n) => n.kind)).toEqual(
+      kinds.map((k) => k === "serverless" ? "server" : k === "nosql" ? "sql" : k),
+    );
   });
 });

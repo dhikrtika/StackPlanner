@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "@/shared/types";
+import { defaults } from "../canvases";
 
 const project: Project = {
-  version: 2,
+  ...defaults,
   nodes: [{ id: "n_web", kind: "frontend", label: "Web", x: 0, y: 0, service: null, plan: "free" }],
   edges: [],
-  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 /** Loads createProject with a fake network that gives these answers in order. */
@@ -39,7 +39,7 @@ const failed = (code: string, status = 400) =>
 const request = (id: string) => ({
   url: "https://example.supabase.co/rest/v1/rpc/create_project",
   method: "POST",
-  body: { project_id: id, project_data: project, project_version: 2 },
+  body: { project_id: id, project_data: project, project_version: 3 },
 });
 
 describe("creating a shared project", () => {

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { full } from "../canvases";
 import { CATALOG } from "../../src/core/catalog";
 import { WORKLOAD_MAX } from "../../src/shared/constants";
 
@@ -162,6 +163,12 @@ test("labels, counts and the bottleneck badge stay readable", async ({ page }) =
     const height = await row.evaluate((el) => el.getBoundingClientRect().height);
     expect(height, `${id}: limit row is one line`).toBeLessThan(20);
   }
+
+  await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), full);
+  await page.reload();
+  await expect(dauInput(page)).toHaveValue("10,000,000");
+  const sizes = await dauInput(page).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(sizes.scroll, "10,000,000 fits in the DAU box").toBeLessThanOrEqual(sizes.client);
 });
 
 test("clicking a row in Cost by service opens that block", async ({ page }) => {

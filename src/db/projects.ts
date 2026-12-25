@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { generateProjectId, isValidProjectId, validateProject } from "@/core/project";
+import { generateProjectId, isValidProjectId, readProject } from "@/core/project";
 import type { Project, ShareResult } from "@/shared/types";
 
 const UNIQUE_VIOLATION = "23505";
@@ -49,6 +49,7 @@ export async function getProject(id: string): Promise<Project | null> {
     .maybeSingle<{ data: unknown }>();
   if (error) throw new Error(`Could not load project: ${error.message}`);
   if (!data) return null;
-  const check = validateProject(data.data);
+  const check = readProject(data.data);
+  if (!check.ok && check.reason === "newer") console.error("Shared canvas was saved by a newer version");
   return check.ok ? check.project : null;
 }

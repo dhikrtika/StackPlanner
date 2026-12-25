@@ -10,15 +10,15 @@ import {
 } from "@/core/project";
 import { MAX_PROJECT_BYTES } from "@/shared/constants";
 import type { Project } from "@/shared/types";
+import { defaults } from "../canvases";
 
 const sample: Project = {
-  version: 2,
+  ...defaults,
   nodes: [
     { id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0, service: null, plan: "free" },
-    { id: "n_api", kind: "backend", label: "API", x: 240, y: 0, service: null, plan: "free" },
+    { id: "n_api", kind: "server", label: "API", x: 240, y: 0, service: null, plan: "free" },
   ],
   edges: [{ id: "e_1", source: "n_web", target: "n_api" }],
-  workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
 describe("save and load", () => {
@@ -32,7 +32,7 @@ describe("save and load", () => {
 });
 
 describe("older saves", () => {
-  it("upgrades a version 1 project (before the cost engine) to version 2", () => {
+  it("upgrades a version 1 project (before the cost engine) to version 3", () => {
     const v1 = {
       version: 1,
       nodes: [{ id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0 }],
@@ -40,11 +40,11 @@ describe("older saves", () => {
     };
     expect(parseProject(JSON.stringify(v1))).toEqual({
       ok: true,
+      converted: true,
       project: {
-        version: 2,
+        ...defaults,
         nodes: [{ id: "n_web", kind: "frontend", label: "Web app", x: 0, y: 0, service: null, plan: "free" }],
         edges: [],
-        workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
       },
     });
   });
@@ -58,12 +58,12 @@ describe("older saves", () => {
 describe("rejects corrupt data", () => {
   it.each([
     ["broken JSON", "{not json"],
-    ["unknown version", JSON.stringify({ ...sample, version: 3 })],
+    ["unknown version", JSON.stringify({ ...sample, version: 0 })],
     ["unknown plan", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], plan: "enterprise" }] })],
     ["negative DAU", JSON.stringify({ ...sample, workload: { ...sample.workload, dau: -1 } })],
-    ["DAU above the slider range", JSON.stringify({ ...sample, workload: { ...sample.workload, dau: 2_000_000 } })],
+    ["DAU above the saved range", JSON.stringify({ ...sample, workload: { ...sample.workload, dau: 10_000_001 } })],
     ["missing workload", JSON.stringify({ ...sample, workload: undefined })],
-    ["unknown node kind", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], kind: "queue" }] })],
+    ["unknown node kind", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], kind: "unknown" }] })],
     ["extra React Flow fields", JSON.stringify({ ...sample, nodes: [{ ...sample.nodes[0], selected: true }] })],
     ["edge to a missing node", JSON.stringify({ ...sample, edges: [{ id: "e", source: "n_web", target: "ghost" }] })],
     ["duplicate node ids", JSON.stringify({ ...sample, nodes: [sample.nodes[0], sample.nodes[0]], edges: [] })],
@@ -76,10 +76,10 @@ describe("rejects corrupt data", () => {
 describe("size limit", () => {
   function projectWithNodes(count: number): Project {
     return {
-      version: 2,
+      ...defaults,
       nodes: Array.from({ length: count }, (_, i) => ({
         id: `n_${i}`,
-        kind: "backend" as const,
+        kind: "server" as const,
         label: "A fairly long service label for padding",
         x: i,
         y: i,
@@ -87,19 +87,18 @@ describe("size limit", () => {
         plan: "free" as const,
       })),
       edges: [],
-      workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
     };
   }
 
   it("measures size the way Postgres jsonb prints it (space after : and ,)", () => {
     const project: Project = {
-      version: 2,
+      ...defaults,
       nodes: [],
       edges: [],
-      workload: { dau: 1, requestsPerUser: 2, aiCallsPerUser: 3, tokensIn: 4, tokensOut: 5 },
+      workload: { ...defaults.workload, dau: 1, requestsPerUser: 2, aiCallsPerUser: 3, tokensIn: 4, tokensOut: 5 },
     };
     expect(projectSizeBytes(project)).toBe(
-      '{"version": 2, "nodes": [], "edges": [], "workload": {"dau": 1, "requestsPerUser": 2, "aiCallsPerUser": 3, "tokensIn": 4, "tokensOut": 5}}'
+      '{"version": 3, "name": "Untitled canvas", "targets": {"maxPercent": 90, "maxCost": null, "noSinglePoint": false}, "nodes": [], "edges": [], "workload": {"dau": 1, "requestsPerUser": 2, "aiCallsPerUser": 3, "tokensIn": 4, "tokensOut": 5, "peakFactor": 5, "readShare": 0.8}}'
         .length,
     );
   });
