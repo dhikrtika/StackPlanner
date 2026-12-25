@@ -20,6 +20,7 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
   const name = useRef<HTMLDivElement>(null);
   const cost = useCost();
   const result = cost.nodes.find(n => n.nodeId === anchor.dataset.id);
+  const first = result === cost.firstToBreak;
   const meter = result?.limitingMeter?.runsOutOf;
   const resource = meter && meter[0].toUpperCase() + meter.slice(1);
   useLayoutEffect(() => {
@@ -38,7 +39,7 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
       const { width, height } = tip.getBoundingClientRect();
       const area = canvas.getBoundingClientRect();
       const fitsX = width <= area.width;
-      const fitsY = height <= area.height;
+      const fitsY = height <= area.height && box.top < area.bottom && box.bottom > area.top;
       const left = fitsX ? area.left : 0;
       const right = fitsX ? area.right : innerWidth;
       const top = fitsY ? area.top : 0;
@@ -62,10 +63,10 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
       className="pointer-events-none fixed z-50 max-h-dvh w-max max-w-[min(20rem,100vw)] overflow-hidden rounded bg-ink px-2 py-1 text-xs font-medium wrap-anywhere text-surface">
       <div ref={name} />
       <div>{kind} · {usage(result)}</div>
-      {result?.service && <div>{planLine(result, false, ", ")}</div>}
+      {result?.service && <div>{planLine(result, false, ", ")}{first && ` · ${resource}`}</div>}
       {resource && result && result.breakingDau !== null && (
         <div>
-          {resource} {result === cost.firstToBreak ? "· Breaks first," : "runs out"}{" "}
+          {first ? "Breaks first," : `${resource} runs out`}{" "}
           {breakingPoint(result.breakingDau)}.
         </div>
       )}
