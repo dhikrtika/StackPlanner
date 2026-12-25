@@ -1,0 +1,92 @@
+import { expect, test, type Page } from "@playwright/test";
+import { full, looks, v1, v2 } from "../canvases";
+
+async function open(page: Page, text: string) {
+  await page.goto("/");
+  await page.evaluate((text) => localStorage.setItem("stackplanner:project", text), text);
+  await page.goto("/app");
+}
+
+const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project")!));
+
+for (const [i, text] of [v1, v2].entries()) {
+  test(`version ${i + 1} preserves the original and reopens at the same rounded positions`, async ({ page }) => {
+    const old = JSON.parse(text);
+    await open(page, text);
+    const check = async () => {
+      await expect(page.getByTestId("canvas-card")).toHaveCount(old.nodes.length);
+      await expect(page.locator(".react-flow__edge")).toHaveCount(old.edges.length);
+      const saved = await read(page);
+      expect(saved.version).toBe(3);
+      expect(saved.edges).toEqual(old.edges);
+      for (const [i, { id, x, y, label }] of old.nodes.entries()) {
+        expect(saved.nodes[i]).toMatchObject({ id, x: Math.round(x), y: Math.round(y), label });
+        const part = page.locator(`.react-flow__node[data-id="${id}"]`);
+        const pos = await part.evaluate((el) => {
+          const matrix = new DOMMatrix(getComputedStyle(el).transform);
+          return [matrix.e, matrix.f];
+        });
+        expect(pos.map(Math.round)).toEqual([Math.round(x), Math.round(y)]);
+      }
+      expect(await page.evaluate(() => localStorage.getItem("stackplanner:project-before-v3"))).toBe(text);
+    };
+    await check();
+    await page.reload();
+    await check();
+  });
+}
+
+test("all kinds open with four palette choices and a saved DAU above the editing limit", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page, JSON.stringify(full));
+  const cards = page.getByTestId("canvas-card");
+  await expect(cards).toHaveCount(16);
+  expect(await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-kind")))).toEqual(looks);
+  await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(4);
+  const input = page.getByRole("textbox", { name: "Daily active users" });
+  await expect(input).toHaveValue("10,000,000");
+  await input.focus();
+  await input.blur();
+  expect(await read(page)).toEqual(full);
+  await input.fill("2000000");
+  await input.press("Enter");
+  await expect(input).toHaveValue("1,000,000");
+  const slider = page.getByRole("slider");
+  await slider.press("Home");
+  await expect(input).toHaveValue("100");
+  await slider.press("End");
+  await expect(input).toHaveValue("1,000,000");
+  expect(errors).toEqual([]);
+});
+
+test("refused before-v3 backup keeps the old text and shows the save warning", async ({ page }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "stackplanner:project-before-v3") throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await open(page, v1);
+  await expect(page.getByRole("status")).toContainText("Couldn't save");
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(v1);
+});
+
+test("newer saves show the refresh notice without consuming a queued import", async ({ page }) => {
+  const text = ' {"version":4} ';
+  await page.goto("/");
+  await page.evaluate(([saved, pending]) => {
+    localStorage.setItem("stackplanner:project", saved);
+    localStorage.setItem("stackplanner:pending-import", pending);
+  }, [text, v2]);
+  await page.goto("/app");
+  await expect(page.getByRole("status")).toContainText(
+    "This canvas was saved by a newer version of StackPlanner. Refresh the page to open it.",
+  );
+  await page.screenshot({ path: "test-results/newer-canvas.png" });
+  await page.getByRole("button", { name: "Add Frontend" }).click();
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(text);
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:pending-import"))).toBe(v2);
+});

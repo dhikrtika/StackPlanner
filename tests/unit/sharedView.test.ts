@@ -1,11 +1,28 @@
-import { createElement } from "react";
+import type { Node } from "@xyflow/react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { emptyProject } from "@/core/project";
 import { Cost } from "@/ui/cost";
 import { SharedView } from "@/ui/SharedView";
+import { full, looks } from "../canvases";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+// Server rendering has no mount effect to populate the outer provider from ReactFlow's props.
+vi.mock("@xyflow/react", async (importOriginal) => {
+  const flow = await importOriginal<typeof import("@xyflow/react")>();
+  return {
+    ...flow,
+    ReactFlowProvider: ({ children }: { children: ReactElement<{ nodes: Node[] }> }) =>
+      createElement(flow.ReactFlowProvider, { initialNodes: children.props.nodes, children }),
+  };
+});
+
+it("renders all sixteen kinds as read-only cards with their familiar shapes", () => {
+  const html = renderToStaticMarkup(createElement(SharedView, { project: full }));
+  expect(Array.from(html.matchAll(/data-kind="([^"]+)"/g), (m) => m[1])).toEqual(looks);
+});
 
 // The shared page needs a database, so the browser tests can't open it. React Flow's "light" class is what
 // keeps its zoom buttons light in dark mode; the builder's browser test checks the actual colours.
