@@ -299,6 +299,28 @@ test("a very large cost is shortened everywhere, with the exact amount in its ti
   await expect(formula.getByTitle("$900,000,000,000.00")).toHaveText("$900B");
   await expect(formula.getByTitle("$4,500,000,000,000.00")).toHaveText("$4.5T");
   await expect(formula.getByTitle(exact)).toHaveText("$5.4T");
+
+  // 1M DAU × 100,000 requests × 30 days × $0.60/M = $1.8M. The $20 credit offsets the Pro fee.
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await card(page, "backend").getByRole("button", { name: "Pick a service" }).click();
+  await page.getByRole("combobox", { name: "Service" }).selectOption("vercel-functions");
+  await page.getByRole("radio", { name: /Pro/ }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+
+  const breakdown = page.getByLabel("Where the total comes from");
+  const row = (label: RegExp) => breakdown.getByText(label).locator("xpath=ancestor::div[1]");
+  const infra = "$1,800,000.00";
+  for (const [container, shown, title] of [
+    [inspector.getByRole("button", { name: /Gemini/ }), "$5.4T", exact],
+    [inspector.getByRole("button", { name: /Vercel Functions/ }), "$1.8M", infra],
+    [row(/^AI:/), "$5.4T", exact],
+    [row(/^Vercel Functions$/), "$1.8M", infra],
+    [row(/^Total$/), "$5.4T", "$5,400,001,800,000.00"],
+  ] as const) {
+    const amount = container.getByText(/^\$/);
+    await expect(amount).toHaveText(shown);
+    await expect(amount).toHaveAttribute("title", title);
+  }
 });
 
 test("a flat monthly plan isn't called pay for what you use", async ({ page }) => {
