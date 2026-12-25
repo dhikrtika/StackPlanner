@@ -249,3 +249,46 @@ test("fast drag follows the first 40 pixels before release", async ({ page }) =>
   await expect.poll(async () => (await cards(page).boundingBox())!.x - before.x).toBeCloseTo(40, 1);
   await page.mouse.up();
 });
+
+test("fit keeps cards below the bottleneck banner", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const project = layout(8, 2, 200, 180);
+  await open(page, JSON.stringify({
+    ...project, workload: { ...defaults.workload, dau: 5000 },
+    nodes: project.nodes.map(n => ({ ...n, kind: "sql", service: "supabase" })),
+  }));
+  const banner = page.getByTestId("bottleneck-banner");
+  await expect(banner).toBeVisible();
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await expect.poll(() => scale(page)).toBeLessThan(1);
+  const strip = (await banner.boundingBox())!;
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  expect((await cards(page).first().boundingBox())!.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  const last = (await cards(page).last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+});
+
+for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {
+  test(`palette click pans only as far as needed at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/app");
+    const add = page.getByRole("button", { name: "Add Database" });
+    const canvas = page.getByTestId("canvas");
+    const bounds = (await canvas.boundingBox())!;
+    const transform = () => page.locator(".react-flow__viewport").evaluate(el => getComputedStyle(el).transform);
+    const initial = await transform();
+    for (let i = 1; i <= count; i++) {
+      await add.click();
+      await expect(cards(page)).toHaveCount(i);
+      if (i === 1) expect(await transform()).toBe(initial);
+    }
+    const box = (await cards(page).last().boundingBox())!;
+    expect(box.x + box.width).toBeCloseTo(bounds.x + bounds.width);
+    expect(box.y).toBeCloseTo(bounds.y + 60);
+    expect(await scale(page)).toBe(1);
+    const beforeDrop = await transform();
+    await add.dragTo(canvas, { targetPosition: { x: bounds.width - 30, y: 300 } });
+    await expect(cards(page)).toHaveCount(count + 1);
+    expect(await transform()).toBe(beforeDrop);
+  });
+}
