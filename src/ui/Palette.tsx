@@ -1,32 +1,13 @@
 "use client";
 
-import { useReactFlow, useViewportStore } from "@xyflow/react";
 import type { DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS, NODE_KIND_META } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { KIND_ICONS } from "./icons";
-import { cardSize } from "./cardZoom";
-import { useCanvasStore } from "./storeContext";
+import { useAddNode } from "./useAddNode";
 
 export function Palette({ bannerBottom }: { bannerBottom: number }) {
-  const store = useCanvasStore();
-  const { getViewport, setViewport } = useReactFlow();
-  const width = useViewportStore(s => s.width);
-  const height = useViewportStore(s => s.height);
-
-  const addVisibleNode = (kind: NodeKind) => {
-    store.getState().addNode(kind);
-    const node = store.getState().nodes.at(-1);
-    if (!node) return;
-    const { x, y, zoom } = getViewport();
-    const size = cardSize(zoom);
-    const left = x + node.position.x * zoom;
-    const top = y + node.position.y * zoom;
-    const handleRadius = 3.5;
-    const dx = Math.max(handleRadius, Math.min(left, width - size.width - handleRadius)) - left;
-    const dy = Math.max(bannerBottom, Math.min(top, height - size.height)) - top;
-    if (dx || dy) void setViewport({ x: x + dx, y: y + dy, zoom });
-  };
+  const addVisibleNode = useAddNode(bannerBottom);
 
   const onDragStart = (event: DragEvent, kind: NodeKind) => {
     event.dataTransfer.setData(DRAG_MIME, kind);

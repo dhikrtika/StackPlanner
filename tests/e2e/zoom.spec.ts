@@ -280,12 +280,20 @@ for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {
     for (let i = 1; i <= count; i++) {
       await add.click();
       await expect(cards(page)).toHaveCount(i);
-      if (i === 1) expect(await transform()).toBe(initial);
+      if (i === 1) {
+        expect(await transform()).toBe(initial);
+        expect((await cards(page).first().boundingBox())!.y).toBeCloseTo(bounds.y + 60);
+      }
+      if (i === 8 && width === 1100) {
+        const eighth = (await cards(page).last().boundingBox())!;
+        expect(eighth.y + eighth.height).toBeCloseTo(bounds.y + bounds.height - 48);
+      }
     }
     const box = (await cards(page).last().boundingBox())!;
     const dot = (await cards(page).last().locator(".react-flow__handle-right").boundingBox())!;
     expect(dot.x + dot.width).toBeCloseTo(bounds.x + bounds.width);
-    expect(box.y).toBeCloseTo(bounds.y + 60);
+    // At 1100 × 800 the fourth row moves up 11px to clear the zoom buttons.
+    expect(box.y).toBeCloseTo(bounds.y + (width === 1100 ? 49 : 60));
     expect(await scale(page)).toBe(1);
     const beforeDrop = await transform();
     await add.dragTo(canvas, { targetPosition: { x: bounds.width - 30, y: 300 } });

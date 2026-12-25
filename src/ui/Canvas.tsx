@@ -8,6 +8,7 @@ import type { NodeKind } from "@/shared/types";
 import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
 import { useCanvas } from "./storeContext";
+import { useAddNode } from "./useAddNode";
 
 const DELETE_KEYS = ["Backspace", "Delete"];
 
@@ -22,7 +23,7 @@ export function Canvas({ bannerBottom }: { bannerBottom: number }) {
   const onNodesChange = useCanvas((s) => s.onNodesChange);
   const onEdgesChange = useCanvas((s) => s.onEdgesChange);
   const onConnect = useCanvas((s) => s.onConnect);
-  const addNode = useCanvas((s) => s.addNode);
+  const addNode = useAddNode(bannerBottom);
   const { screenToFlowPosition } = useReactFlow();
   const styledEdges = useMemo(() => styleEdges(edges), [edges]);
 
