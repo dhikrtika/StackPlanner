@@ -1,8 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "vitest";
 
-const notYet = ["ui/NoticeBanner.tsx", "ui/ShareButton.tsx", "ui/panels/SimulationBar.tsx"];
-
 const banned = {
   font: /\binter\b|jetbrains|mono(?:space)?\b|\b(?:courier|consolas|menlo|monaco)\b/i,
   palette: /\b(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+\b|\b(?:bg|text|border|fill|stroke|ring|outline|divide|from|to|via)-black\b/,
@@ -13,7 +11,7 @@ const banned = {
 };
 
 function violations(source: string, globals = false) {
-  const found = Object.entries(banned).filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
+  const found = Object.entries(banned).filter(([name, pattern]) => pattern.test(name === "blur" ? source.replace(/\.blur\(\)/g, "") : source)).map(([name]) => name);
   if (!globals && /#[\da-f]{3,8}\b/i.test(source)) found.push("hex");
   const sizes = /(?:text-\[|font-?size["']?\s*[:=]\s*[{ "'\x60]*)([\d.]+)(rem|em|px)?/gi;
   for (const [, size, unit] of source.matchAll(sizes)) {
@@ -27,7 +25,7 @@ test("app and UI use the design tokens and readable type", () => {
   for (const dir of ["app", "ui"]) {
     for (const name of readdirSync(`src/${dir}`, { recursive: true })) {
       const file = `${dir}/${name}`;
-      if (notYet.includes(file) || !/\.(?:[jt]sx?|css|svg)$/.test(file)) continue;
+      if (!/\.(?:[jt]sx?|css|svg)$/.test(file)) continue;
       const issues = violations(readFileSync(`src/${file}`, "utf8"), file === "app/globals.css");
       if (issues.length) errors.push(`${file}: ${[...new Set(issues)]}`);
     }
@@ -40,9 +38,10 @@ test("style guard catches regressions while allowing white and transparent", () 
     font: ["Inter", "JetBrains_Mono", "font-mono", "monospace"],
     size: ["text-[11.5px]", "fontSize: 9", 'fontSize={10}', 'font-size="11"', "font-size: .7rem"],
     palette: ["hover:bg-orange-100", "text-zinc-500", "stroke-black"],
-    hex: ["#fff"], uppercase: ["uppercase"], shadow: ["shadow-md"], gradient: ["bg-linear-to-r"], blur: ["backdrop-blur-sm"],
+    hex: ["#fff"], uppercase: ["uppercase"], shadow: ["shadow-md"], gradient: ["bg-linear-to-r"], blur: ["backdrop-blur-sm", "blur", "filter: blur(4px)"],
   })) {
     for (const sample of samples) expect(violations(sample), sample).toContain(issue);
   }
+  expect(violations("event.currentTarget.blur()")).toEqual([]);
   expect(violations("bg-white border-transparent text-white text-[12px] font-size: .75rem")).toEqual([]);
 });

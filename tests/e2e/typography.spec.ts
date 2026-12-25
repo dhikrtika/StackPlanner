@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const project = {
   version: 2,
@@ -23,14 +23,57 @@ test("builder text uses Hanken Grotesk at 12px or larger before canvas zoom", as
   await database.click();
   await expect(page.getByRole("combobox", { name: "Service" })).toHaveValue("supabase");
 
+  const labels = await checkFonts(page);
+  expect(labels).toContain("StackPlanner");
+  expect(labels).toContain("Database");
+  expect(labels).toContain("Daily active users");
+});
+
+test("two-line palette buttons have room for both labels", async ({ page }) => {
+  await page.goto("/app");
+  const buttons = page.getByRole("button", { name: /^Add / });
+  await expect(buttons).toHaveCount(4);
+  for (const button of await buttons.all()) await expect(button).toHaveCSS("height", "44px");
+});
+
+test("notice and Share error and ready states use readable Hanken Grotesk", async ({ page }) => {
+  let retry = false;
+  await page.route("**/*", (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    // Stand in for the Next server action. No POST reaches the server.
+    const result = retry ? { ok: true, id: "Abcd1234" } : { ok: false, reason: "server" };
+    return route.fulfill({
+      contentType: "text/x-component",
+      body: `0:{"a":"$1","f":""}\n1:${JSON.stringify(result)}\n`,
+    });
+  });
+  await page.addInitScript(() => localStorage.setItem("stackplanner:project", "broken"));
+  await page.goto("/app");
+  const notice = page.getByRole("status").filter({ hasText: "backed it up" });
+  await expect(notice).toBeVisible();
+  expect(await checkFonts(page)).toContain("Dismiss");
+  await notice.getByRole("button").click();
+  await expect(notice).toBeHidden();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByText(/The share service had a problem/)).toBeVisible();
+  expect(await checkFonts(page)).toContain("Retry");
+  retry = true;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByLabel("Share link")).toHaveValue(/\/p\/Abcd1234$/);
+  expect(await checkFonts(page)).toContain("Read-only link ready");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByLabel("Share link")).toBeHidden();
+});
+
+async function checkFonts(page: Page) {
   const labels = await page.evaluate(async () => {
     await document.fonts.ready;
+    document.querySelectorAll("[data-font-check]").forEach(el => el.removeAttribute("data-font-check"));
     const labels: string[] = [];
     for (const el of document.body.querySelectorAll("*")) {
-      // ShareButton, NoticeBanner and SimulationBar are styled in part 2.
-      if (el.closest('header > div.relative, header + [role="status"], footer, .react-flow__sr-only')) continue;
       if (!el.checkVisibility() || !el.getClientRects().length) continue;
-      const text = el instanceof HTMLSelectElement ? el.selectedOptions[0].text :
+      const text = el instanceof HTMLInputElement && el.type === "text" ? el.value :
+        el instanceof HTMLSelectElement ? el.selectedOptions[0].text :
         [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join("").trim();
       if (!text) continue;
       el.setAttribute("data-font-check", String(labels.length));
@@ -38,8 +81,6 @@ test("builder text uses Hanken Grotesk at 12px or larger before canvas zoom", as
     }
     return labels;
   });
-  expect(labels).toContain("StackPlanner");
-  expect(labels).toContain("Database");
   // Chromium reports the actual glyph fonts, even when a declared family falls back.
   const session = await page.context().newCDPSession(page);
   await session.send("DOM.enable");
@@ -56,5 +97,7 @@ test("builder text uses Hanken Grotesk at 12px or larger before canvas zoom", as
       failures.push(`${labels[index]}: ${size} ${fonts.map(f => f.familyName)}`);
     }
   }
+  await session.detach();
   expect(failures).toEqual([]);
-});
+  return labels;
+}
