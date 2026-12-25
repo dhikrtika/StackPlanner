@@ -1,0 +1,189 @@
+import { expect, test, type Page } from "@playwright/test";
+import { defaults, v1, v2 } from "../canvases";
+
+function layout(count: number, columns = 3, dx = 350, dy = 166) {
+  const nodes = Array.from({ length: count }, (_, i) => ({
+    id: String(i), x: 60 + i % columns * dx, y: 100 + Math.floor(i / columns) * dy,
+    kind: "server", label: "Main backend", service: "render", plan: "free",
+  }));
+  return { ...defaults, nodes, edges: [] };
+}
+
+const cards = (page: Page) => page.getByTestId("canvas-card");
+const saved = (page: Page) => page.evaluate(() => localStorage.getItem("stackplanner:project")!);
+const scale = (page: Page) => page.locator(".react-flow__viewport").evaluate(el =>
+  new DOMMatrix(getComputedStyle(el).transform).a);
+
+async function open(page: Page, project: string) {
+  await page.goto("/");
+  await page.evaluate(text => localStorage.setItem("stackplanner:project", text), project);
+  await page.goto("/app");
+  await expect(cards(page)).toHaveCount(JSON.parse(project).nodes.length);
+  await expect(cards(page).first()).toBeVisible();
+}
+
+async function zoom(page: Page, target: number) {
+  const deltaY = -500 * Math.log2(target / await scale(page));
+  await page.locator(".react-flow__pane").evaluate((el, deltaY) => {
+    const { x, y } = el.getBoundingClientRect();
+    el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, clientX: x, clientY: y }));
+  }, deltaY);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+async function checkLine(page: Page) {
+  const errors = await page.locator(".react-flow__edge-path").first().evaluate((el: SVGPathElement) => {
+    return ["right", "left"].map((side, i) => {
+      const card = document.querySelectorAll('[data-testid="canvas-card"]')[i];
+      const dot = card.querySelector(".react-flow__handle-" + side)!.getBoundingClientRect();
+      const box = card.getBoundingClientRect();
+      const end = el.getPointAtLength(i * el.getTotalLength()).matrixTransform(el.getScreenCTM()!);
+      return Math.max(Math.abs(dot.width - 7), Math.abs(dot.height - 7),
+        Math.abs(dot.x + 3.5 - box[side as "right" | "left"]), Math.abs(dot.y + 3.5 - box.y - box.height / 2),
+        Math.abs(end.x - dot.x - 3.5), Math.abs(end.y - dot.y - 3.5));
+    });
+  });
+  expect(Math.max(...errors)).toBeLessThan(0.1);
+}
+
+test("zoom keeps screen sizes, text, anchors and endpoints exact", async ({ page }) => {
+  await open(page, JSON.stringify({ ...layout(2), edges: [{ id: "e", source: "0", target: "1" }] }));
+  for (const z of [1, 0.8, 0.65, 0.64, 0.56]) {
+    await zoom(page, z);
+    expect(await scale(page)).toBeCloseTo(z, 5);
+    const card = cards(page).first();
+    const box = (await card.boundingBox())!;
+    const canvas = (await page.getByTestId("canvas").boundingBox())!;
+    const small = z < 0.65;
+    expect(box.width).toBeCloseTo(small ? 156 : 188);
+    expect(box.height).toBeCloseTo(small ? 64 : 77);
+    expect(box.x - canvas.x).toBeCloseTo(60 * z);
+    expect(box.y - canvas.y).toBeCloseTo(100 * z);
+    const rows = await card.locator("[data-row]").evaluateAll(els => els.map(el => ({
+      x: el.getBoundingClientRect().x, size: parseFloat(getComputedStyle(el).fontSize) * el.getBoundingClientRect().width / el.clientWidth,
+    })));
+    expect(rows).toHaveLength(small ? 2 : 3);
+    for (const row of rows) {
+      expect(row.x - box.x).toBeCloseTo(small ? 51 : 56);
+      expect(row.size).toBeGreaterThanOrEqual(11.9999);
+    }
+    await checkLine(page);
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/" + Math.round(z * 100) + ".png" });
+  }
+});
+
+for (const usage of [69, 70, 100, 101]) {
+  test(`small card at ${usage}%`, async ({ page }) => {
+    await open(page, JSON.stringify({ ...layout(1), workload: { ...defaults.workload, requestsPerUser: 1, dau: usage * 1728 } }));
+    await zoom(page, 0.56);
+    const card = cards(page);
+    await expect(card).toHaveAttribute("data-status", usage < 70 ? "calm" : usage > 100 ? "over" : "warn");
+    await expect(card.locator('[data-row="status"]')).toHaveText(usage + "%");
+    await expect(card.getByTestId("node-cost")).toHaveCount(0);
+    const box = (await card.boundingBox())!;
+    const line = (await card.getByTestId("limit").boundingBox())!;
+    expect(line.width).toBeCloseTo(10);
+    expect(line.y - box.y).toBeCloseTo(19);
+    expect(Math.abs((await card.getByTestId("level").boundingBox())!.height - usage * 0.45)).toBeLessThan(0.02);
+  });
+}
+
+for (const z of [0.56, 0.8, 1.5]) {
+  test(`drag, connect and drop at ${z}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await open(page, JSON.stringify(layout(2)));
+    await zoom(page, z);
+    expect(await scale(page)).toBeCloseTo(z);
+    const card = cards(page).first();
+    const before = (await card.boundingBox())!;
+    await page.mouse.move(before.x + 20, before.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 41, before.y + 62, { steps: 8 });
+    await page.mouse.up();
+    const after = (await card.boundingBox())!;
+    expect(after.x - before.x).toBeCloseTo(21, 1);
+    expect(after.y - before.y).toBeCloseTo(42, 1);
+    expect(JSON.parse(await saved(page)).nodes[0]).toMatchObject({ x: Math.round(60 + 21 / z), y: Math.round(100 + 42 / z) });
+    await card.locator(".react-flow__handle-right").dragTo(cards(page).last().locator(".react-flow__handle-left"));
+    await expect(page.locator(".react-flow__edge")).toHaveCount(1);
+    await checkLine(page);
+    const canvas = page.getByTestId("canvas");
+    await page.getByRole("button", { name: "Add Database" }).dragTo(canvas, { targetPosition: { x: 300, y: 450 } });
+    await expect(cards(page)).toHaveCount(3);
+    const dropped = (await cards(page).last().boundingBox())!;
+    const bounds = (await canvas.boundingBox())!;
+    expect(dropped.x - bounds.x).toBeCloseTo(300, 1);
+    expect(dropped.y - bounds.y).toBeCloseTo(450, 1);
+  });
+}
+
+for (const [i, text] of [v1, v2, JSON.stringify(layout(9, 3, 240, 300)), JSON.stringify(layout(4, 2, 200, 90))].entries()) {
+  test(`existing layout ${i} keeps its saved text and clearance`, async ({ page }) => {
+    await open(page, text);
+    const before = await saved(page);
+    await zoom(page, 0.1);
+    expect(await scale(page)).toBeCloseTo(196 / (i === 3 ? 200 : 240), 5);
+    const boxes = await cards(page).evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+    for (const [index, a] of boxes.entries()) for (const b of boxes.slice(index + 1)) {
+      expect(Math.max(a.x - b.right, b.x - a.right, a.y - b.bottom, b.y - a.bottom)).toBeGreaterThan(7.999);
+    }
+    expect(await saved(page)).toBe(before);
+  });
+}
+
+for (const [width, height] of [[1440, 900], [1100, 800]]) {
+  test(`fit shows every card at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    for (const count of [1, 9, 20]) {
+      await open(page, JSON.stringify(layout(count)));
+      await page.getByRole("button", { name: /fit view/i }).click();
+      const z = await scale(page);
+      expect(z).toBeGreaterThanOrEqual(0.56);
+      expect(z).toBeLessThanOrEqual(1);
+      for (const card of await cards(page).all()) await expect(card).toBeInViewport({ ratio: 1 });
+    }
+  });
+}
+
+test("zooming twenty cards has no task longer than 100ms", async ({ page }) => {
+  await open(page, JSON.stringify(layout(20)));
+  await page.evaluate(() => document.fonts.ready);
+  const durations = await page.locator(".react-flow__pane").evaluate(async el => {
+    const tasks: number[] = [];
+    const observer = new PerformanceObserver(list => tasks.push(...list.getEntries().map(e => e.duration)));
+    observer.observe({ type: "longtask" });
+    for (let i = 0; i < 24; i++) {
+      await new Promise(requestAnimationFrame);
+      el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -500 * Math.log2(0.56) / 24 }));
+    }
+    await new Promise(requestAnimationFrame);
+    tasks.push(...observer.takeRecords().map(e => e.duration));
+    observer.disconnect();
+    return tasks;
+  });
+  expect(await scale(page)).toBeCloseTo(0.56, 5);
+  console.log("Zoom long tasks (ms)", durations);
+  expect(Math.max(0, ...durations)).toBeLessThanOrEqual(100);
+});
+
+test("the zoom floor changes on release and deletion, keeping the center fixed", async ({ page }) => {
+  await open(page, JSON.stringify(layout(2)));
+  await zoom(page, 0.56);
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  const first = (await cards(page).first().boundingBox())!;
+  const last = (await cards(page).last().boundingBox())!;
+  await page.mouse.move(last.x + 20, last.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(last.x - 36, last.y + 20, { steps: 8 });
+  expect(await scale(page)).toBeCloseTo(0.56);
+  await page.mouse.up();
+  await expect.poll(() => scale(page)).toBeCloseTo(196 / 250, 4);
+  const moved = (await cards(page).first().boundingBox())!;
+  const center = canvas.x + canvas.width / 2;
+  expect(moved.x - center).toBeCloseTo((first.x - center) * (196 / 250) / 0.56, 1);
+  await cards(page).last().click();
+  await page.keyboard.press("Delete");
+  await expect(cards(page)).toHaveCount(1);
+  await zoom(page, 0.1);
+  expect(await scale(page)).toBeCloseTo(0.56);
+});
