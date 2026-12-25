@@ -72,6 +72,26 @@ test("a corrupt local save is backed up and the canvas starts fresh", async ({ p
   await expect(page.getByRole("status")).toBeHidden();
 });
 
+test("a corrupt save stays intact when storage refuses writes and removals", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("stackplanner:project", "{broken");
+    const refuse = () => {
+      throw new DOMException("Storage blocked", "SecurityError");
+    };
+    Storage.prototype.setItem = refuse;
+    Storage.prototype.removeItem = refuse;
+  });
+  await page.goto("/app");
+
+  await expect(page.getByText("Your canvas is empty")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Couldn't save");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("status")).toBeHidden();
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await expect(cards(page)).toHaveCount(1);
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe("{broken");
+});
+
 test("an unknown share link shows a friendly not-found page", async ({ page }) => {
   await page.goto("/p/not-a-valid-id");
   await expect(page.getByRole("heading", { name: "Shared canvas not found" })).toBeVisible();

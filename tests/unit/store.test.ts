@@ -5,13 +5,27 @@ import { STORAGE_KEYS } from "@/shared/constants";
 import type { Project } from "@/shared/types";
 import { createCanvasStore, queueImport, type StorageLike } from "@/ui/store";
 
-function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Map<string, string> } {
+function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
+  const refuse: Partial<Record<keyof StorageLike, string | true>> = {};
+  function check(method: keyof StorageLike, key: string) {
+    if (refuse[method] === true || refuse[method] === key) throw new Error("Storage blocked");
+  }
   return {
     data,
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => void data.set(key, value),
-    removeItem: (key) => void data.delete(key),
+    refuse,
+    getItem(key: string) {
+      check("getItem", key);
+      return data.get(key) ?? null;
+    },
+    setItem(key: string, value: string) {
+      check("setItem", key);
+      data.set(key, value);
+    },
+    removeItem(key: string) {
+      check("removeItem", key);
+      data.delete(key);
+    },
   };
 }
 
@@ -57,6 +71,7 @@ describe("hydration and auto-save", () => {
     const storage = memoryStorage();
     const store = createCanvasStore(storage);
     store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: null, nodes: [] });
     store.getState().addNode("database", { x: 5, y: 7 });
     expect(savedProject(storage).nodes).toEqual([expect.objectContaining({ kind: "database", x: 5, y: 7, service: null, plan: "free" })]);
   });
@@ -75,8 +90,23 @@ describe("hydration and auto-save", () => {
   it("works with no storage at all", () => {
     const store = createCanvasStore(null);
     store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: "save-failed" });
     store.getState().addNode("llm");
     expect(store.getState().nodes).toHaveLength(1);
+  });
+
+  it("keeps the recovery notice across reloads until Dismiss", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: "{broken" });
+    createCanvasStore(storage).getState().hydrate();
+    const reloaded = createCanvasStore(storage);
+    reloaded.getState().hydrate();
+    expect(reloaded.getState().notice).toBe("reset-corrupt");
+    reloaded.getState().dismissNotice();
+    expect(reloaded.getState().notice).toBeNull();
+    const reopened = createCanvasStore(storage);
+    reopened.getState().hydrate();
+    expect(reopened.getState().notice).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe("{broken");
   });
 
   it("reports when saving fails", () => {
@@ -88,6 +118,93 @@ describe("hydration and auto-save", () => {
     store.getState().hydrate();
     store.getState().addNode("llm");
     expect(store.getState().notice).toBe("save-failed");
+  });
+});
+
+describe("refused storage calls", () => {
+  it.each([STORAGE_KEYS.pendingImport, STORAGE_KEYS.corruptRecovery])("loads and saves when reading %s fails", (key) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+    storage.refuse.getItem = key;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: null });
+    expect(store.getState().nodes.map((n) => n.id)).toEqual(["a", "b"]);
+    store.getState().addNode("llm");
+    expect(savedProject(storage).nodes).toHaveLength(3);
+  });
+
+  it.each(["project read", "all calls"])("preserves unread data when storage refuses %s", (failure) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+    storage.refuse.getItem = STORAGE_KEYS.project;
+    if (failure === "all calls") {
+      storage.refuse.getItem = storage.refuse.setItem = storage.refuse.removeItem = true;
+    }
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: "save-failed" });
+    store.getState().dismissNotice();
+    expect(store.getState().notice).toBeNull();
+    store.getState().addNode("llm");
+    expect(store.getState().nodes).toHaveLength(1);
+    expect(storage.data.get(STORAGE_KEYS.project)).toBe(serializeProject(saved));
+  });
+
+  it.each([false, true])("protects an unbacked save for the session (pending import %s)", (pending) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: "{broken" });
+    if (pending) storage.setItem(STORAGE_KEYS.pendingImport, serializeProject(shared));
+    storage.refuse.setItem = STORAGE_KEYS.backup;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: "save-failed" });
+    expect(store.getState().nodes).toHaveLength(pending ? 1 : 0);
+    expect(storage.getItem(STORAGE_KEYS.project)).toBe("{broken");
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.corruptRecovery)).toBeNull();
+    delete storage.refuse.setItem;
+    store.getState().dismissNotice();
+    store.getState().addNode("llm");
+    store.getState().hydrate();
+    expect(storage.getItem(STORAGE_KEYS.project)).toBe("{broken");
+  });
+
+  it.each([
+    ["setItem", STORAGE_KEYS.corruptRecovery],
+    ["removeItem", STORAGE_KEYS.project],
+  ] as const)("recovers after backup despite refused %s on %s", (method, key) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: "{broken" });
+    storage.refuse[method] = key;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: "reset-corrupt" });
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe("{broken");
+    expect(savedProject(storage).nodes).toEqual([]);
+    store.getState().addNode("llm");
+    expect(savedProject(storage).nodes).toHaveLength(1);
+  });
+
+  it("reports a refused fresh save after backup and saves the next edit", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: "{broken" });
+    storage.refuse.setItem = STORAGE_KEYS.project;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: "save-failed" });
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe("{broken");
+    delete storage.refuse.setItem;
+    store.getState().addNode("llm");
+    expect(savedProject(storage).nodes).toHaveLength(1);
+  });
+
+  it("dismisses locally if the recovery marker cannot be removed", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: "{broken" });
+    storage.refuse.removeItem = STORAGE_KEYS.corruptRecovery;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("reset-corrupt");
+    store.getState().dismissNotice();
+    expect(store.getState().notice).toBeNull();
+    const reloaded = createCanvasStore(storage);
+    reloaded.getState().hydrate();
+    expect(reloaded.getState().notice).toBe("reset-corrupt");
   });
 });
 
@@ -168,6 +285,27 @@ describe("editing", () => {
 });
 
 describe("Duplicate & edit", () => {
+  it.each([STORAGE_KEYS.pendingImport, STORAGE_KEYS.corruptRecovery])("imports once when removing %s fails", (key) => {
+    const storage = memoryStorage({ [STORAGE_KEYS.corruptRecovery]: "1" });
+    storage.refuse.removeItem = key;
+    expect(queueImport(shared, storage)).toBe(true);
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ isHydrated: true, notice: "imported" });
+    expect(savedProject(storage)).toEqual(shared);
+    store.getState().addNode("database");
+    store.getState().hydrate();
+    expect(store.getState().nodes).toHaveLength(2);
+    // A fresh Duplicate & edit can even request the same shared canvas again.
+    expect(queueImport(shared, storage)).toBe(true);
+    store.getState().hydrate();
+    expect(store.getState().nodes.map((n) => n.id)).toEqual(["s"]);
+    expect(queueImport(saved, storage)).toBe(true);
+    store.getState().hydrate();
+    expect(store.getState().nodes.map((n) => n.id)).toEqual(["a", "b"]);
+    expect(savedProject(storage)).toEqual(saved);
+  });
+
   it("a queued import wins over the normal save, and the old save is backed up", () => {
     const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
     expect(queueImport(shared, storage)).toBe(true);

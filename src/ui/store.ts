@@ -33,12 +33,29 @@ export interface CanvasState {
 
 export type CanvasStore = StoreApi<CanvasState>;
 
-function browserStorage(): StorageLike | null {
+// Keep a refused read distinct from a missing key, and a successful write from a failure.
+function tryStorage<T>(operation: () => T): { value: T } | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage;
+    return { value: operation() };
   } catch {
     return null;
   }
+}
+
+function browserStorage(): StorageLike | null {
+  return typeof window === "undefined" ? null : tryStorage(() => window.localStorage)?.value ?? null;
+}
+
+// If removal fails, remember the consumed text until a new Duplicate & edit is queued.
+const consumedImports = new WeakMap<StorageLike, string>();
+
+function takeImport(storage: StorageLike): Project | null {
+  const pending = tryStorage(() => storage.getItem(STORAGE_KEYS.pendingImport))?.value;
+  if (pending == null || pending === consumedImports.get(storage)) return null;
+  if (tryStorage(() => storage.removeItem(STORAGE_KEYS.pendingImport))) consumedImports.delete(storage);
+  else consumedImports.set(storage, pending);
+  const imported = parseProject(pending);
+  return imported.ok ? imported.project : null;
 }
 
 function newElementId(prefix: string): string {
@@ -61,10 +78,9 @@ function nextClickPosition(count: number): XYPosition {
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {
   let lastSaved: string | null = null;
+  let saveBlocked = false;
 
   const store = createStore<CanvasState>()((set, get) => {
-    const load = (project: Project) => set(projectToFlow(project));
-
     return {
       nodes: [],
       edges: [],
@@ -74,41 +90,41 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
 
       hydrate: () => {
         if (!storage) {
-          set({ isHydrated: true });
+          set({ isHydrated: true, notice: "save-failed" });
           return;
         }
         // A "Duplicate & edit" from a shared link always wins, even if we hydrated before.
-        const pending = storage.getItem(STORAGE_KEYS.pendingImport);
-        if (pending !== null) {
-          storage.removeItem(STORAGE_KEYS.pendingImport);
-          const imported = parseProject(pending);
-          if (imported.ok) {
-            storage.removeItem(STORAGE_KEYS.corruptRecovery);
-            load(imported.project);
-            set({ isHydrated: true, notice: "imported" });
-            return;
+        const imported = takeImport(storage);
+        if (!imported && get().isHydrated) return;
+
+        let project = imported;
+        let notice: Notice | null = null;
+        if (imported) {
+          tryStorage(() => storage.removeItem(STORAGE_KEYS.corruptRecovery));
+          notice = "imported";
+        } else if (tryStorage(() => storage.getItem(STORAGE_KEYS.corruptRecovery))?.value != null) {
+          notice = "reset-corrupt";
+        }
+
+        // Hydration triggers auto-save immediately. Never overwrite unread or unbacked text.
+        const saved = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
+        if (saved === undefined) {
+          saveBlocked = true;
+        } else if (saved !== null) {
+          const result = parseProject(saved);
+          if (result.ok) {
+            lastSaved = saved;
+            project ??= result.project;
+          } else if (!tryStorage(() => storage.setItem(STORAGE_KEYS.backup, saved))) {
+            saveBlocked = true;
+          } else if (!imported) {
+            tryStorage(() => storage.setItem(STORAGE_KEYS.corruptRecovery, "1"));
+            tryStorage(() => storage.removeItem(STORAGE_KEYS.project));
+            project = emptyProject();
+            notice = "reset-corrupt";
           }
         }
-        if (get().isHydrated) return;
-
-        const recovered = storage.getItem(STORAGE_KEYS.corruptRecovery) !== null;
-        const saved = storage.getItem(STORAGE_KEYS.project);
-        if (saved === null) {
-          set({ isHydrated: true, notice: recovered ? "reset-corrupt" : null });
-          return;
-        }
-        const result = parseProject(saved);
-        if (result.ok) {
-          lastSaved = saved;
-          load(result.project);
-          set({ isHydrated: true, notice: recovered ? "reset-corrupt" : null });
-          return;
-        }
-        storage.setItem(STORAGE_KEYS.backup, saved);
-        storage.setItem(STORAGE_KEYS.corruptRecovery, "1");
-        storage.removeItem(STORAGE_KEYS.project);
-        load(emptyProject());
-        set({ isHydrated: true, notice: "reset-corrupt" });
+        set({ ...(project && projectToFlow(project)), isHydrated: true, notice: saveBlocked ? "save-failed" : notice });
       },
 
       onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
@@ -150,22 +166,21 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         }),
 
       dismissNotice: () => {
-        if (storage) storage.removeItem(STORAGE_KEYS.corruptRecovery);
+        if (storage) tryStorage(() => storage.removeItem(STORAGE_KEYS.corruptRecovery));
         set({ notice: null });
       },
     };
   });
 
   store.subscribe((state, prev) => {
-    if (!storage || !state.isHydrated) return;
+    if (!storage || saveBlocked || !state.isHydrated) return;
     const unchanged = state.nodes === prev.nodes && state.edges === prev.edges && state.workload === prev.workload;
     if (unchanged && prev.isHydrated) return;
     const text = serializeProject(flowToProject(state.nodes, state.edges, state.workload));
     if (text === lastSaved) return;
-    try {
-      storage.setItem(STORAGE_KEYS.project, text);
+    if (tryStorage(() => storage.setItem(STORAGE_KEYS.project, text))) {
       lastSaved = text;
-    } catch {
+    } else {
       store.setState({ notice: "save-failed" });
     }
   });
@@ -183,6 +198,7 @@ export function queueImport(project: Project, storage: StorageLike | null = brow
     const current = storage.getItem(STORAGE_KEYS.project);
     if (current !== null) storage.setItem(STORAGE_KEYS.backup, current);
     storage.setItem(STORAGE_KEYS.pendingImport, serializeProject(project));
+    consumedImports.delete(storage);
     return true;
   } catch {
     return false;
