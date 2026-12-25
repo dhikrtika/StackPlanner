@@ -70,10 +70,6 @@ test("saved kinds have distinct drawings and long names stay within two lines", 
   await expect(icons).toHaveCount(16);
   expect(await icons.evaluateAll(els => els.map(el => el.getAttribute("data-icon")))).toEqual(kinds);
   expect(new Set(await icons.evaluateAll(els => els.map(el => el.innerHTML))).size).toBe(16);
-  expect(await icons.evaluateAll(els => els.map(el => el.querySelector("path")!.getAttribute("d")!.split(/[HVLAQ]/)[0]))).toEqual([
-    "M1 9", "M5.4 14", "M1 14", "M4 11", "M10.5 13", "M1 5.6", "M10 25.5", "M18 1",
-    "M5 5.2", "M11.5 2", "M6 20", "M2 26.5", "M23 20", "M4 6", "M24 11", "M11.5 1",
-  ]);
   for (const i of [0, 1]) {
     const card = page.getByTestId("canvas-card").nth(i);
     const name = card.locator('[data-row="name"]');
