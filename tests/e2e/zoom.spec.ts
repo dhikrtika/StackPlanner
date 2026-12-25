@@ -293,3 +293,112 @@ for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {
     expect(await transform()).toBe(beforeDrop);
   });
 }
+
+function supabase(points: number[][], label = "DB") {
+  return JSON.stringify({
+    ...defaults, workload: { ...defaults.workload, dau: 5000 }, edges: [],
+    nodes: points.map(([x, y], i) => ({
+      id: String(i), x, y, kind: "sql", service: "supabase", plan: "free", label,
+    })),
+  });
+}
+
+async function checkVisible(page: Page, fitHeight?: number) {
+  const bounds = (await page.getByTestId("canvas").boundingBox())!;
+  const strip = (await page.getByTestId("bottleneck-banner").boundingBox())!;
+  const controls = (await page.locator(".react-flow__controls").boundingBox())!;
+  const bottom = bounds.y + bounds.height - 48;
+  const available = bottom - strip.y - strip.height;
+  const overflow = Math.max(0, (fitHeight ?? 0) - available);
+  const boxes = await (fitHeight ? cards(page) : cards(page).last()).evaluateAll(els =>
+    els.flatMap(el => [el, ...el.querySelectorAll(".react-flow__handle")].map(part =>
+      part.getBoundingClientRect().toJSON())));
+  expect(boxes).toHaveLength(3 * (fitHeight ? await cards(page).count() : 1));
+  if (fitHeight) {
+    expect(boxes[0].top).toBeCloseTo(strip.y + strip.height + Math.max(0, available - fitHeight) / 2);
+  }
+  for (const box of boxes) {
+    expect(box.left).toBeGreaterThanOrEqual(bounds.x - 0.01);
+    expect(box.right).toBeLessThanOrEqual(bounds.x + bounds.width + 0.01);
+    expect(box.top).toBeGreaterThanOrEqual(strip.y + strip.height - 0.01);
+    expect(box.bottom).toBeLessThanOrEqual(Math.min(controls.y, bottom + overflow) + 0.01);
+  }
+  expect(controls.width).toBeGreaterThan(controls.height);
+  expect(controls.y).toBeGreaterThanOrEqual(bottom);
+}
+
+for (const [y, label] of [[490, "DB"], [506, "DB"], [487, "W".repeat(30)]] as const) {
+  test(`fit reserves the bottom row with the last card at ${y}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await open(page, supabase([[0, 0], [196, 0], [340, 200], [0, y]], label));
+    await expect(page.getByTestId("bottleneck-banner")).toBeVisible();
+    const before = await saved(page);
+    await page.getByRole("button", { name: /fit view/i }).click();
+    await checkVisible(page, y + 77);
+    expect(await saved(page)).toBe(before);
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/strip-${y}.png` });
+  });
+}
+
+test("zoom protects a two pixel gap", async ({ page }) => {
+  const project = layout(2, 2, 190);
+  project.nodes.forEach(n => n.x -= 20);
+  await open(page, JSON.stringify(project));
+  await zoom(page, 0.56);
+  const first = (await cards(page).first().boundingBox())!;
+  const last = (await cards(page).last().boundingBox())!;
+  expect(last.x - first.x - first.width).toBeCloseTo(2);
+  expect(await scale(page)).toBe(1);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/gap.png` });
+});
+
+for (const drop of [false, true]) {
+  test(`raising the zoom floor anchors a new ${drop ? "drop" : "click"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    const project = layout(1);
+    const position = drop ? { x: 100, y: 300 } : { x: 260, y: 60 };
+    Object.assign(project.nodes[0], position);
+    await open(page, JSON.stringify(project));
+    await zoom(page, 0.56);
+    const canvas = page.getByTestId("canvas");
+    const bounds = (await canvas.boundingBox())!;
+    const add = page.getByRole("button", { name: "Add Database" });
+    const target = drop ? { x: 196, y: 168 } : { x: 40 * 0.56, y: 60 * 0.56 };
+    if (drop) await add.dragTo(canvas, { targetPosition: target });
+    else await add.click();
+    await expect(cards(page)).toHaveCount(2);
+    await expect.poll(() => scale(page)).toBeCloseTo(196 / (drop ? 250 : 220), 4);
+    const box = (await cards(page).last().boundingBox())!;
+    expect(box.x - bounds.x).toBeCloseTo(target.x, 1);
+    expect(box.y - bounds.y).toBeCloseTo(target.y, 1);
+    const nodes = JSON.parse(await saved(page)).nodes;
+    expect(nodes[0]).toMatchObject(position);
+    expect(nodes[1].x).toBeCloseTo(target.x / 0.56);
+    expect(nodes[1].y).toBeCloseTo(target.y / 0.56);
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/${drop ? "drop" : "click"}.png` });
+  });
+}
+
+test("twenty clicks from a distant view keep each new card and both dots clear", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await open(page, supabase([[4000, 4000]]));
+  await expect(page.getByTestId("bottleneck-banner")).toBeVisible();
+  await zoom(page, 0.56);
+  const bounds = (await page.getByTestId("canvas").boundingBox())!;
+  const add = page.getByRole("button", { name: "Add Database" });
+  for (let i = 1; i <= 20; i++) {
+    if (i === 1 || i === 8) {
+      await page.mouse.move(bounds.x + bounds.width - 20, bounds.y + 320);
+      await page.mouse.down();
+      await page.mouse.move(i === 1 ? -500 : 1500, i === 1 ? -500 : 1100, { steps: 5 });
+      await page.mouse.up();
+    }
+    await add.click();
+    await expect(cards(page)).toHaveCount(i + 1);
+    expect(await scale(page)).toBeCloseTo(0.56);
+    await checkVisible(page);
+    if (process.env.CARD_SHOTS && [1, 8, 20].includes(i)) {
+      await page.screenshot({ path: `${process.env.CARD_SHOTS}/part-${i}.png` });
+    }
+  }
+});

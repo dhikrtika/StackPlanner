@@ -1,7 +1,7 @@
 import { NodeChangeset } from "@xyflow/react";
 import { createCanvasStore } from "@/ui/store";
 import { expect, it } from "vitest";
-import { cardSize, minimumZoom } from "@/ui/cardZoom";
+import { cardSize, fitCards, minimumZoom } from "@/ui/cardZoom";
 
 it("switches the entire card layout at 65% zoom", () => {
   expect(cardSize(0.649)).toMatchObject({ width: 156, height: 64, gauge: 10, text: 91, gap: 7, padding: 8 });
@@ -87,4 +87,22 @@ it("reuses a deleted card's slot", () => {
   onNodesChange(new NodeChangeset([{ type: "remove", id: first.id }]));
   addNode("database");
   expect(store.getState().nodes[1].position).toEqual(first.position);
+});
+
+it("centers Fit between the strip and the bottom row with twelve pixel side margins", () => {
+  expect(fitCards([{ x: 20, y: 30 }, { x: 332, y: 130 }], 524, 425, 0.56, 40))
+    .toEqual({ x: -8, y: 90, zoom: 1 });
+});
+
+it.each([0, 40])("starts an oversized layout at the top below %i pixels", banner => {
+  expect(fitCards([origin, { x: 0, y: 1000 }], 500, 400, 0.56, banner))
+    .toEqual({ x: 172, y: banner, zoom: 0.56 });
+});
+
+it("protects gaps below eight pixels and touching edges, skipping only real overlaps", () => {
+  expect(minimumZoom([{ x: 40, y: 100 }, { x: 230, y: 100 }])).toBe(1);
+  expect(minimumZoom([origin, { x: -188, y: 0 }])).toBe(1);
+  expect(minimumZoom([origin, { x: 0, y: 80 }])).toBe(1);
+  expect(minimumZoom([origin, { x: 187, y: -77 }])).toBe(1);
+  expect(minimumZoom([origin, { x: 187, y: 76 }])).toBe(0.56);
 });
