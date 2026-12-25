@@ -72,6 +72,9 @@ for (const view of ["builder", "shared"]) {
       await expect(tip.locator("b")).toHaveCount(0);
       await expect(tip).toContainText("Over limit. 120% of its limit.");
       await expect(tip).toContainText("Supabase, Free");
+      await expect.soft(tip).toContainText("SQL");
+      await expect.soft(tip).toContainText("Database space");
+      expect.soft((await tip.innerText()).match(/4,200/g)).toHaveLength(1);
       await expect(tip).toContainText("Breaks first, at about 4,200 daily users.");
       await expect(tip).toHaveCSS("pointer-events", "none");
       await expect(tip).toHaveCSS("font-weight", "500");
@@ -87,6 +90,7 @@ for (const view of ["builder", "shared"]) {
       await expect(nodes.last()).toBeFocused();
       await expect(tip).toContainText("Supabase, Free");
       await expect(tip).not.toContainText("Breaks first");
+      await expect(tip).toContainText("Database space runs out at about 4,200 daily users.");
       await page.keyboard.press("Shift+Tab");
       await expect(tip).toContainText(name);
       for (const [x, y] of [[1, 1], [1099, 799]]) {
@@ -205,3 +209,69 @@ for (const view of ["builder", "shared"]) {
     await expect(node.getByTestId("canvas-card")).toHaveAttribute("aria-hidden", "true");
   });
 }
+
+test.describe("shared touch", () => {
+  test.use({ hasTouch: true });
+  test("tap shows details until a tap beside the card", async ({ page }) => {
+    await shared(page);
+    await page.getByTestId("canvas-card").last().tap();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText("SQL");
+    await expect(tip).toContainText("Database space runs out at about 4,200 daily users.");
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/touch.png" });
+    await page.locator(".react-flow__pane").tap({ position: { x: 10, y: 10 } });
+    await expect(tip).toBeHidden();
+  });
+});
+
+for (const [requestsPerUser, count] of [[100000, "below 1 daily user"], [80000, "about 1 daily user"]] as const) {
+  test(`breaking point says ${count}`, async ({ page }) => {
+    const workload = { ...project.workload, requestsPerUser };
+    await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, workload });
+    await page.goto("/app");
+    await page.getByTestId("canvas-card").first().hover();
+    await expect.soft(page.getByRole("tooltip")).toContainText(count + ".");
+    await expect(page.getByTestId("bottleneck-banner")).toContainText(count + ".");
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/" + requestsPerUser + ".png" });
+  });
+}
+
+test("details stay above the users bar and inside the canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+  await page.goto("/app");
+  const node = page.locator(".react-flow__node").last();
+  await node.focus();
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  await node.evaluate((el, c) => {
+    const b = el.getBoundingClientRect();
+    el.style.translate = `${c.x - b.x}px ${c.y + c.height - b.bottom - 15}px`;
+  }, canvas);
+  await expect.poll(async () => {
+    const box = (await page.getByRole("tooltip").boundingBox())!;
+    const card = (await node.boundingBox())!;
+    return box.x >= canvas.x && Math.abs(card.y - box.y - box.height - 6) < 1;
+  }).toBe(true);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/edge.png" });
+});
+
+test("forced colors keep the gauge level and limit visible", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+  await page.goto("/app");
+  const gauge = page.getByTestId("gauge").first();
+  const colors = await gauge.evaluate(el => ["level", "limit"].map(id =>
+    getComputedStyle(el.querySelector(`[data-testid="${id}"]`)!).backgroundColor));
+  expect(colors[0]).not.toBe(colors[1]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/contrast.png" });
+});
+
+test("token services explain the lack of a free tier", async ({ page }) => {
+  const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node] });
+  await page.goto("/app");
+  await page.getByTestId("canvas-card").hover();
+  await expect(page.getByRole("tooltip")).toContainText("No free tier, pay per token");
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/token.png" });
+});
