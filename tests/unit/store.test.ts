@@ -285,6 +285,81 @@ describe("editing", () => {
 });
 
 describe("Duplicate & edit", () => {
+  it.each([false, true])("keeps saved edits after refresh (removal restored %s)", (restored) => {
+    const storage = memoryStorage();
+    storage.refuse.removeItem = STORAGE_KEYS.pendingImport;
+    expect(queueImport(shared, storage)).toBe(true);
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("imported");
+    store.getState().addNode("database");
+    const edited = savedProject(storage);
+    expect(edited.nodes.map((n) => n.kind)).toEqual(["llm", "database"]);
+
+    if (restored) delete storage.refuse.removeItem;
+    // A refresh keeps the same backing data but gives Storage a new object identity.
+    const refreshed = createCanvasStore({ ...storage });
+    refreshed.getState().hydrate();
+    expect(refreshed.getState().nodes.map((n) => n.id)).toEqual(edited.nodes.map((n) => n.id));
+    expect(refreshed.getState().notice).toBeNull();
+    expect(savedProject(storage)).toEqual(edited);
+  });
+
+  it("remembers a used import across stores on one page when removal and blanking both fail", () => {
+    const storage = memoryStorage();
+    expect(queueImport(shared, storage)).toBe(true);
+    storage.refuse.removeItem = STORAGE_KEYS.pendingImport;
+    storage.refuse.setItem = STORAGE_KEYS.pendingImport;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("imported");
+    store.getState().addNode("database");
+    store.getState().hydrate();
+    expect(store.getState().nodes).toHaveLength(2);
+    expect(storage.getItem(STORAGE_KEYS.pendingImport)).toBe(serializeProject(shared));
+
+    const reopened = createCanvasStore(storage);
+    reopened.getState().hydrate();
+    expect(reopened.getState().nodes.map((n) => n.data.kind)).toEqual(["llm", "database"]);
+    expect(reopened.getState().notice).toBeNull();
+  });
+
+  it("ignores a damaged pending import and keeps the saved canvas", () => {
+    const storage = memoryStorage({
+      [STORAGE_KEYS.project]: serializeProject(saved),
+      [STORAGE_KEYS.pendingImport]: "{broken",
+    });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().nodes.map((n) => n.id)).toEqual(["a", "b"]);
+    expect(store.getState().notice).toBeNull();
+    expect(savedProject(storage)).toEqual(saved);
+  });
+
+  it("shows a save failure when importing into an already open builder", () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(queueImport(shared, storage)).toBe(true);
+    storage.refuse.setItem = STORAGE_KEYS.project;
+    store.getState().hydrate();
+    expect(store.getState().nodes.map((n) => n.id)).toEqual(["s"]);
+    expect(store.getState().notice).toBe("save-failed");
+    expect(savedProject(storage)).toEqual(saved);
+  });
+
+  it("backs up the exact damaged text before replacing it with an import", () => {
+    const storage = memoryStorage({
+      [STORAGE_KEYS.project]: "{broken",
+      [STORAGE_KEYS.pendingImport]: serializeProject(shared),
+    });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(storage.getItem(STORAGE_KEYS.backup)).toBe("{broken");
+    expect(savedProject(storage)).toEqual(shared);
+    expect(store.getState().notice).toBe("imported");
+  });
+
   it.each([STORAGE_KEYS.pendingImport, STORAGE_KEYS.corruptRecovery])("imports once when removing %s fails", (key) => {
     const storage = memoryStorage({ [STORAGE_KEYS.corruptRecovery]: "1" });
     storage.refuse.removeItem = key;
@@ -293,6 +368,7 @@ describe("Duplicate & edit", () => {
     store.getState().hydrate();
     expect(store.getState()).toMatchObject({ isHydrated: true, notice: "imported" });
     expect(savedProject(storage)).toEqual(shared);
+    if (key === STORAGE_KEYS.pendingImport) expect(storage.getItem(key)).toBe("");
     store.getState().addNode("database");
     store.getState().hydrate();
     expect(store.getState().nodes).toHaveLength(2);
@@ -307,7 +383,7 @@ describe("Duplicate & edit", () => {
   });
 
   it("a queued import wins over the normal save, and the old save is backed up", () => {
-    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved), [STORAGE_KEYS.corruptRecovery]: "1" });
     expect(queueImport(shared, storage)).toBe(true);
     const store = createCanvasStore(storage);
     store.getState().hydrate();
@@ -316,6 +392,7 @@ describe("Duplicate & edit", () => {
     expect(savedProject(storage)).toEqual(shared);
     expect(JSON.parse(storage.getItem(STORAGE_KEYS.backup) ?? "null")).toEqual(saved);
     expect(storage.getItem(STORAGE_KEYS.pendingImport)).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.corruptRecovery)).toBeNull();
   });
 
   it("is picked up even when the builder was already hydrated (kept alive between pages)", () => {

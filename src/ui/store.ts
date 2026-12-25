@@ -46,13 +46,16 @@ function browserStorage(): StorageLike | null {
   return typeof window === "undefined" ? null : tryStorage(() => window.localStorage)?.value ?? null;
 }
 
-// If removal fails, remember the consumed text until a new Duplicate & edit is queued.
+// If storage refuses both ways to clear an import, remember it across stores on this page.
 const consumedImports = new WeakMap<StorageLike, string>();
 
 function takeImport(storage: StorageLike): Project | null {
-  const pending = tryStorage(() => storage.getItem(STORAGE_KEYS.pendingImport))?.value;
-  if (pending == null || pending === consumedImports.get(storage)) return null;
-  if (tryStorage(() => storage.removeItem(STORAGE_KEYS.pendingImport))) consumedImports.delete(storage);
+  const key = STORAGE_KEYS.pendingImport;
+  const pending = tryStorage(() => storage.getItem(key))?.value;
+  if (!pending || pending === consumedImports.get(storage)) return null;
+  // A blank value survives refresh without replaying the import over saved edits.
+  const cleared = tryStorage(() => storage.removeItem(key)) || tryStorage(() => storage.setItem(key, ""));
+  if (cleared) consumedImports.delete(storage);
   else consumedImports.set(storage, pending);
   const imported = parseProject(pending);
   return imported.ok ? imported.project : null;
