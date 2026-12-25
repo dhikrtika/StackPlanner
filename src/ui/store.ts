@@ -3,6 +3,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { emptyProject, generateProjectId, kindForService, parseProject, serializeProject } from "@/core/project";
 import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
+import { GAP, NORMAL } from "./cardZoom";
 import { flowToProject, projectToFlow, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
@@ -83,11 +84,13 @@ function gridPosition(count: number): XYPosition {
 }
 
 function nextClickPosition(nodes: FlowNode[]): XYPosition {
-  const occupied = new Set(nodes.map(({ position }) => `${position.x},${position.y}`));
-  let index = 0;
-  let point = gridPosition(index);
-  while (occupied.has(`${point.x},${point.y}`)) point = gridPosition(++index);
-  return point;
+  for (let index = 0; ; index++) {
+    const point = gridPosition(index);
+    const occupied = nodes.some(({ position }) =>
+      Math.abs(position.x - point.x) < NORMAL.width + GAP &&
+      Math.abs(position.y - point.y) < NORMAL.height + GAP);
+    if (!occupied) return point;
+  }
 }
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {

@@ -4,7 +4,7 @@ export const NORMAL = { width: 188, height: 77, limit: 23 };
 export const SMALL = { width: 156, height: 64, limit: 19 };
 export const BREAKPOINT = 0.65;
 const MIN_ZOOM = 0.56;
-const GAP = 8;
+export const GAP = 8;
 
 // Every zoom above the floor must be safe, including the jump to normal cards.
 // At 65% the normal card needs more space in both axes than a small one at 56%.
