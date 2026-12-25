@@ -1,8 +1,8 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { useReactFlow } from "@xyflow/react";
-import { useMemo, type DragEvent } from "react";
+import { NodeChangeset, useReactFlow, type XYPosition } from "@xyflow/react";
+import { useMemo, useRef, type DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { styleEdges } from "./edgeStyle";
@@ -25,6 +25,7 @@ export function Canvas() {
   const onConnect = useCanvas((s) => s.onConnect);
   const addNode = useCanvas((s) => s.addNode);
   const { screenToFlowPosition } = useReactFlow();
+  const press = useRef<XYPosition | null>(null);
   const styledEdges = useMemo(() => styleEdges(edges), [edges]);
 
   const onDragOver = (event: DragEvent) => {
@@ -44,7 +45,30 @@ export function Canvas() {
       <CardFlow
         nodes={nodes}
         edges={styledEdges}
-        nodeDragThreshold={0}
+        nodeDragThreshold={2}
+        onTouchStartCapture={event => {
+          const touch = event.touches[0];
+          press.current = screenToFlowPosition({ x: touch.clientX, y: touch.clientY });
+        }}
+        onMouseDownCapture={event => {
+          press.current = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        }}
+        onNodeDragStart={event => {
+          if (!press.current) return;
+          // React Flow starts measuring movement at the threshold crossing.
+          const pointer = "touches" in event ? event.touches[0] : event;
+          const start = screenToFlowPosition({ x: pointer.clientX, y: pointer.clientY });
+          press.current = { x: start.x - press.current.x, y: start.y - press.current.y };
+        }}
+        onNodeDragStop={(_, __, dragged) => {
+          const offset = press.current;
+          press.current = null;
+          if (!offset) return;
+          onNodesChange(new NodeChangeset(dragged.map(({ id, position }) => ({
+            type: "position", id,
+            position: { x: position.x + offset.x, y: position.y + offset.y },
+          }))));
+        }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
