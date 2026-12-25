@@ -314,6 +314,14 @@ describe("real catalog", () => {
       }
     }
   });
+  it("prices Gemini 3.8 Flash at $310.50 a month for 1,000 DAU (72M in, 27M out)", () => {
+    const n = computeNode({ id: "ai", service: "gemini-flash", plan: "paid" }, workload(1_000), CATALOG);
+    expect(n.cost).toBeCloseTo(310.5, 6);
+    const note = CATALOG.find((s) => s.id === "gemini-flash")?.note ?? "";
+    for (const part of ["$1.50", "$7.50", "$0.75", "$3.75", "1 Jan 2027", "31 Dec 2026"]) {
+      expect(note).toContain(part);
+    }
+  });
 });
 
 describe("quantities", () => {

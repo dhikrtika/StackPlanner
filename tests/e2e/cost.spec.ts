@@ -65,18 +65,18 @@ test("the log slider and the assumptions drive the AI cost", async ({ page }) =>
   await card(page, "llm").getByRole("button", { name: "Pick a service" }).click();
   await page.getByRole("combobox", { name: "Service" }).selectOption("gemini-flash");
 
-  // 1,000 DAU × 3 calls × 30 days = 90,000 calls: 72M tokens in × $0.75/M + 27M out × $3.75/M.
-  await expect(total(page)).toHaveText("$155.25");
+  // 1,000 DAU × 3 calls × 30 days = 90,000 calls: 72M tokens in × $1.50/M + 27M out × $7.50/M.
+  await expect(total(page)).toHaveText("$310.50");
   await expect(card(page, "llm")).toContainText("No free tier · pay per token");
 
   // Halfway along the log slider is 10,000 DAU.
   await page.getByRole("slider", { name: /Daily active users/ }).fill("500");
   await expect(dauInput(page)).toHaveValue("10,000");
-  await expect(total(page)).toHaveText("$1,552.50");
+  await expect(total(page)).toHaveText("$3,105.00");
 
   await page.getByRole("textbox", { name: "AI calls/user" }).fill("1");
   await page.getByRole("textbox", { name: "AI calls/user" }).press("Enter");
-  await expect(total(page)).toHaveText("$517.50");
+  await expect(total(page)).toHaveText("$1,035.00");
 
   // Junk input is ignored and the last good value stays.
   await page.getByRole("textbox", { name: "tokens in" }).fill("lots");
