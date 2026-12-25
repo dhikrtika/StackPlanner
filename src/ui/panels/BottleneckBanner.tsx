@@ -1,19 +1,29 @@
 "use client";
 
+import { useCallback } from "react";
 import { formatCount, roundAbout } from "@/core/format";
 import { kindName } from "../nodes/KindIcon";
 import { useCanvas } from "../storeContext";
 import { planLine, useCost } from "../cost";
 import { FlameIcon } from "../icons";
 
-export function BottleneckBanner() {
+export function BottleneckBanner({ onResize }: { onResize: (bottom: number) => void }) {
+  const measure = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(() => onResize(element.offsetTop + element.offsetHeight));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      onResize(0);
+    };
+  }, [onResize]);
   const { alert, bottleneck } = useCost();
   const data = useCanvas(s => s.nodes.find(n => n.id === bottleneck?.nodeId)?.data);
   if (!data || !alert || !bottleneck?.service || !bottleneck.limitingMeter || bottleneck.breakingDau === null) return null;
   const chars = Array.from(data.label || kindName(data.componentKind));
   const name = chars.length > 30 ? chars.slice(0, 30).join("") + "…" : chars.join("");
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
+    <div ref={measure} className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
       <p
         role="status"
         data-testid="bottleneck-banner"

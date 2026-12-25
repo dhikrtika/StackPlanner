@@ -22,8 +22,9 @@ export function minimumZoom(points: Point[]) {
   return required > BREAKPOINT ? required : MIN_ZOOM;
 }
 
-export function fitCards(points: Point[], width: number, height: number, minimum: number) {
+export function fitCards(points: Point[], width: number, height: number, minimum: number, bannerBottom = 0) {
   if (!points.length) return null;
+  const availableHeight = height - bannerBottom;
   const xs = points.map(p => p.x);
   const ys = points.map(p => p.y);
   const left = Math.min(...xs);
@@ -35,18 +36,19 @@ export function fitCards(points: Point[], width: number, height: number, minimum
   // margins and 26px buttons it needs 43px horizontally or 95px vertically.
   const fit = (size: typeof NORMAL) => Math.min(1,
     dx ? (width - size.width - 24) / dx : 1,
-    dy ? (height - size.height - 60) / dy : 1);
+    dy ? (availableHeight - size.height - 60) / dy : 1);
   const normal = fit(NORMAL);
   const preferred = normal >= BREAKPOINT ? normal : Math.min(0.64, fit(SMALL));
   const zoom = Math.max(minimum, preferred);
   const size = zoom < BREAKPOINT ? SMALL : NORMAL;
   const marginX = (width - size.width - dx * zoom) / 2;
-  const spareY = height - size.height - dy * zoom;
+  const spareY = availableHeight - size.height - dy * zoom;
   const horizontal = marginX < 48 && spareY < 112;
   const bottom = marginX >= 48 ? 24 : horizontal ? 48 : 100;
   const marginY = spareY < bottom ? spareY / 2 : Math.min(spareY / 2, spareY - bottom);
+  const y = bannerBottom ? bannerBottom + Math.max(0, marginY) : marginY;
   return {
-    viewport: { x: marginX - left * zoom, y: marginY - top * zoom, zoom },
+    viewport: { x: marginX - left * zoom, y: y - top * zoom, zoom },
     horizontal,
   };
 }

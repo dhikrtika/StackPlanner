@@ -7,7 +7,6 @@ import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
-import { BottleneckBanner } from "./panels/BottleneckBanner";
 import { useCanvas } from "./storeContext";
 
 const DELETE_KEYS = ["Backspace", "Delete"];
@@ -16,7 +15,7 @@ function isNodeKind(value: string): value is NodeKind {
   return (NODE_KINDS as readonly string[]).includes(value);
 }
 
-export function Canvas() {
+export function Canvas({ bannerBottom }: { bannerBottom: number }) {
   const nodes = useCanvas((s) => s.nodes);
   const edges = useCanvas((s) => s.edges);
   const isHydrated = useCanvas((s) => s.isHydrated);
@@ -42,6 +41,7 @@ export function Canvas() {
   return (
     <div className="relative h-full w-full" data-testid="canvas">
       <CardFlow
+        bannerBottom={bannerBottom}
         nodes={nodes}
         edges={styledEdges}
         nodeDragThreshold={0}
@@ -52,7 +52,6 @@ export function Canvas() {
         onDrop={onDrop}
         deleteKeyCode={DELETE_KEYS}
       />
-      <BottleneckBanner />
       {isHydrated && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
           <div className="max-w-sm rounded border border-dashed border-control bg-surface p-6 text-center">
