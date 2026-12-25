@@ -1,3 +1,4 @@
+import { NodeChangeset } from "@xyflow/react";
 import { createCanvasStore } from "@/ui/store";
 import { expect, it } from "vitest";
 import { minimumZoom } from "@/ui/cardZoom";
@@ -43,4 +44,42 @@ it("keeps the closest safe pair on old canvases and with coincident nodes", () =
   expect(minimumZoom(old)).toBeCloseTo(196 / 210);
   expect(minimumZoom([origin, origin, { x: 240, y: 0 }])).toBeCloseTo(196 / 240);
   expect(minimumZoom([origin, { x: 196, y: 0 }])).toBe(1);
+});
+
+it.each([
+  [60, 80, 390, 60],
+  [215, 60, 40, 226],
+  [236, 60, 40, 60],
+  [40, 145, 40, 60],
+])("places a click safely after moving a card to %i,%i", (x, y, nextX, nextY) => {
+  const store = createCanvasStore(null);
+  store.getState().addNode("database", { x, y });
+  store.getState().addNode("database");
+  expect(store.getState().nodes[1].position).toEqual({ x: nextX, y: nextY });
+});
+
+it("checks all 40 scattered cards before placing a click", () => {
+  const store = createCanvasStore(null);
+  let seed = 42;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 40; i++) {
+    store.getState().addNode("database", { x: random() * 1600, y: random() * 650 });
+  }
+  const previous = store.getState().nodes;
+  store.getState().addNode("database");
+  const { x, y } = store.getState().nodes[40].position;
+  for (const { position } of previous) {
+    expect(Math.abs(position.x - x) >= 196 || Math.abs(position.y - y) >= 85).toBe(true);
+  }
+});
+
+it("reuses a deleted card's slot", () => {
+  const store = createCanvasStore(null);
+  const { addNode, onNodesChange } = store.getState();
+  addNode("database");
+  addNode("database");
+  const first = store.getState().nodes[0];
+  onNodesChange(new NodeChangeset([{ type: "remove", id: first.id }]));
+  addNode("database");
+  expect(store.getState().nodes[1].position).toEqual(first.position);
 });
