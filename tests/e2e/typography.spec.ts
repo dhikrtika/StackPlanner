@@ -152,7 +152,7 @@ test("cards expose their labels and distinguish near and over in icon, percentag
     const card = page.getByTestId("canvas-card").filter({ hasText: label.split(",")[0] });
     const percent = card.getByText(/^\d+%$/);
     await expect(percent).toBeVisible();
-    expect.soft(await card.getAttribute("aria-label")).toContain(label);
+    expect.soft(await page.locator(".react-flow__node").filter({ has: card }).getAttribute("aria-label")).toContain(label);
     expect.soft(await percent.evaluate(el => [
       getComputedStyle(el.querySelector("svg")!).stroke,
       getComputedStyle(el).color,

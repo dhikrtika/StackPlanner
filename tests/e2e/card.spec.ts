@@ -111,13 +111,13 @@ test("a selected card keeps its keyboard ring and can move without resizing", as
   await page.goto("/app");
   await page.getByRole("button", { name: "Add Database" }).click();
   const card = page.getByTestId("canvas-card");
-  await expect(card).toHaveAccessibleName("New database, SQL, no service chosen");
   const node = page.locator(".react-flow__node");
+  await expect(node).toHaveAccessibleName("New database, SQL, no service chosen");
   await page.keyboard.press("Tab");
   await node.focus();
   await page.keyboard.press("Enter");
   await expect(node).toHaveClass(/selected/);
-  await expect(node).toHaveCSS("outline-offset", "4px");
+  await expect(card).toHaveCSS("outline-offset", "4px");
   const before = (await card.boundingBox())!;
   await page.mouse.move(before.x + 30, before.y + 30);
   await page.mouse.down();

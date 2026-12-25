@@ -220,3 +220,33 @@ test("the zoom floor changes on release and deletion, keeping the center fixed",
   await zoom(page, 0.1);
   expect(await scale(page)).toBeCloseTo(0.56);
 });
+
+for (const z of [0.56, 1, 2]) {
+  test(`keyboard ring stays two pixels wide with four pixels of space at ${z}`, async ({ page }) => {
+    await open(page, JSON.stringify(layout(1)));
+    await zoom(page, z);
+    expect(await scale(page)).toBeCloseTo(z);
+    const node = page.locator(".react-flow__node");
+    await node.focus();
+    const ring = await node.evaluate(el => {
+      const card = el.querySelector('[data-testid="canvas-card"]')!;
+      const target = getComputedStyle(el).outlineStyle === "none" ? card : el;
+      const style = getComputedStyle(target);
+      const scale = target.getBoundingClientRect().width / parseFloat(style.width);
+      return [parseFloat(style.outlineWidth) * scale, parseFloat(style.outlineOffset) * scale];
+    });
+    expect(ring[0]).toBeCloseTo(2);
+    expect(ring[1]).toBeCloseTo(4);
+  });
+}
+
+test("one pixel of click jitter selects without moving a card", async ({ page }) => {
+  await open(page, JSON.stringify(layout(1)));
+  const before = (await cards(page).boundingBox())!;
+  await page.mouse.move(before.x + 20, before.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 21, before.y + 20);
+  await page.mouse.up();
+  expect(await cards(page).boundingBox()).toEqual(before);
+  await expect(page.locator(".react-flow__node")).toHaveClass(/selected/);
+});

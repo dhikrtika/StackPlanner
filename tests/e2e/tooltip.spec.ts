@@ -128,3 +128,80 @@ for (const view of ["builder", "shared"]) {
     }
   });
 }
+
+test("Escape dismisses the focused tooltip before React Flow handles Escape", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Add Database" }).click();
+  const node = page.locator(".react-flow__node");
+  const service = page.getByRole("combobox", { name: "Service" });
+  await page.keyboard.press("Tab");
+  await node.focus();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toBeVisible();
+  await expect(node).not.toHaveClass(/selected/);
+  await expect(service).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(node).toBeFocused();
+  await expect(node).not.toHaveClass(/selected/);
+  await expect(service).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(node).toHaveClass(/selected/);
+  await expect(service).toBeVisible();
+  await node.blur();
+  await node.focus();
+  await expect(tip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(node).toBeFocused();
+  await expect(node).toHaveClass(/selected/);
+  await expect(service).toBeVisible();
+});
+
+test("hovering a card leaves Escape available to number fields and the service menu", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Add Database" }).click();
+  const node = page.locator(".react-flow__node");
+  await node.click();
+  const field = page.locator('input[inputmode="numeric"]').first();
+  await page.mouse.move(1, 1);
+  await field.fill("12345");
+  await field.press("Escape");
+  await expect(field).not.toBeFocused();
+  const baseline = await field.inputValue();
+  await field.fill("1000");
+  await field.press("Enter");
+  await field.fill("12345");
+  await node.hover();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue(baseline);
+  await expect(field).not.toBeFocused();
+  const service = page.getByRole("combobox", { name: "Service" });
+  await service.focus();
+  await page.mouse.move(1, 1);
+  await node.hover();
+  const value = await service.inputValue();
+  await service.press("Escape");
+  await expect(service).toBeFocused();
+  await expect(service).toHaveValue(value);
+  await expect(node).toHaveClass(/selected/);
+});
+
+for (const view of ["builder", "shared"]) {
+  test(`${view} exposes one named card and appropriate keyboard instructions`, async ({ page }) => {
+    if (view === "shared") await shared(page);
+    else {
+      await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+      await page.goto("/app");
+    }
+    const node = page.locator(".react-flow__node").last();
+    await node.focus();
+    await expect(page.getByRole("tooltip")).toBeVisible();
+    const description = /Press enter or space to select a node.*arrow keys.*delete/i;
+    if (view === "shared") await expect.soft(node).not.toHaveAccessibleDescription(description);
+    else await expect.soft(node).toHaveAccessibleDescription(description);
+    await expect(node).toHaveAccessibleDescription(/Supabase, Free/);
+    await expect(node).toHaveAccessibleName("Backup, SQL, over limit, 120 percent full, 0 dollars a month");
+    await expect(node.getByTestId("canvas-card")).toHaveAttribute("aria-hidden", "true");
+  });
+}
