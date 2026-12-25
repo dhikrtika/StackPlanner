@@ -417,3 +417,122 @@ it("finds an interior peak when two capped branches change mix in opposite direc
   const r = run(components, lines, { users: 4, requestsPerUser: 86_400, peakFactor: 1 });
   expect(r.nodes.db!.breaksAt).toBeCloseTo(3, 8);
 });
+
+function cappedBranch(id: string, carries: "reads" | "writes", calls: number, first: number, second: number) {
+  const components = [
+    part(id + "1", "queue"), part(id + "2", "worker", first),
+    part(id + "3", "queue"), part(id + "4", "worker", second),
+  ];
+  const lines = [
+    line("f", id + "1", { calls, carries }), line(id + "1", id + "2"), line(id + "2", id + "3"),
+    line("f", id + "3", { carries: carries === "reads" ? "writes" : "reads" }),
+    line(id + "3", id + "4"), line(id + "4", "cache"),
+  ];
+  return { components, lines };
+}
+
+const writeThrough = { ...part("cache", "cache"), hitRate: 1 };
+
+it("stops at an unreachable limit when a changing mix never settles exactly", () => {
+  const branch = cappedBranch("b", "writes", 4, 500, 200);
+  const components = [front, ...branch.components, writeThrough, part("db", "sql", 190)];
+  const lines = [...branch.lines, line("cache", "db")];
+  const db = run(components, lines, { users: 86_400 }).nodes.db!;
+  expect(db.peak.total).toBeCloseTo(160);
+  expect(db.breaksAt).toBeNull();
+});
+
+it("recognizes a limit reached exactly at the last cap despite fractional writes", () => {
+  const components = [...queued, part("other", "worker", 200), writeThrough];
+  const lines = [...feed, line("q", "other"), line("w", "cache"), line("other", "cache"), line("cache", "db")];
+  const db = (capacity: number) => run([...components, part("db", "sql", capacity)], lines,
+    { requestsPerUser: 86_400, peakFactor: 1 }).nodes.db!;
+  expect(db(60).breaksAt).toBeCloseTo(200, 8);
+  expect(db(60.000001).breaksAt).toBeNull();
+});
+
+it.each([1, 100])("keeps a finite crossing for a tiny path beside %i calls per request", (calls) => {
+  const lines = [line("f", "q", { calls }), line("q", "w"), line("w", "db"), line("f", "db", { calls: 1e-304 })];
+  const r = run([...queued, sql], lines, { requestsPerUser: 86_400, peakFactor: 1 });
+  expect(r.nodes.db!.breaksAt! / 1e306).toBeCloseTo(4, 8);
+});
+
+it.each([1e-20, 1e-306])("follows a late change of mix from %s writes per request", (calls) => {
+  const branch = cappedBranch("a", "reads", 100, 100, 100);
+  const components = [front, ...branch.components, writeThrough, part("db", "sql", 50)];
+  const lines = branch.lines.map((l) => l.carries === "writes" ? { ...l, calls } : l);
+  const r = run(components, [...lines, line("cache", "db")], { requestsPerUser: 86_400, peakFactor: 1 });
+  // Half the second worker's capacity goes to writes when they equal the first worker's 100 reads.
+  expect(r.nodes.db!.breaksAt! * calls).toBeCloseTo(100, 7);
+});
+
+it("finds the first crossing on a short rise before a later sustained overload", () => {
+  const a = cappedBranch("a", "reads", 1, 100, 200);
+  const b = cappedBranch("b", "writes", 5, 500, 200);
+  const components = [front, ...a.components, ...b.components, writeThrough, part("db", "sql", 287),
+    part("out", "queue"), part("end", "worker", 287)];
+  const lines = [...a.lines, ...b.lines, line("cache", "db"), line("f", "db", { calls: 0.04 }),
+    line("db", "out"), line("out", "end")];
+  const { nodes } = run(components, lines, { requestsPerUser: 86_400, peakFactor: 2 });
+  expect.soft(nodes.end!.breaksAt).toBeCloseTo(300, 7);
+  expect.soft(nodes.end!.fallsBehindAt).toBeCloseTo(150, 7);
+  expect.soft(nodes.db!.breaksAt).toBeCloseTo(150, 7);
+});
+
+it("reroutes a balancer's entire share to the remaining server on failure", () => {
+  const components = [front, balancer, servers[0], { ...servers[1], units: 2 }, { ...sql, units: 2 }];
+  const lines = [line("f", "lb"), line("lb", "a", { share: 1 }), line("lb", "b"),
+    line("a", "db"), line("b", "db")];
+  const r = run(components, lines);
+  expect(r.nodes.b!.peak.total).toBe(0);
+  expect(r.singlePoints).toEqual([]);
+  expect(run(components, lines.slice(0, -1)).singlePoints).toEqual(["a"]);
+});
+
+it("breaks a tie after summing a hundred fractional lines in either order", () => {
+  const parts = Array.from({ length: 100 }, (_, i) => part(String(i), "server"));
+  const components = [front, ...parts, part("a", "sql", 100), part("b", "sql", 100)];
+  const lines = [...parts.flatMap(({ id }) => [line("f", id, { calls: 0.1 }), line(id, "a")]),
+    line("f", "b", { calls: 10 })];
+  const demand = { users: 86_400, requestsPerUser: 1, peakFactor: 1, readShare: 1 };
+  for (const r of [run(components, lines, demand), run([...components].reverse(), [...lines].reverse(), demand)]) {
+    expect.soft(r.targets.fullest?.id).toBe("a");
+  }
+});
+
+it("compares tied candidates to the actual maximum, including for the target limit", () => {
+  const components = [front, ...["a", "b", "c"].map((id) => part(id, "server", 1))];
+  const lines = ["a", "b", "c"].map((id, i) => line("f", id, { calls: 0.9 * (1 + i * 8e-10) }));
+  const r = run(components, lines, { users: 1, requestsPerUser: 86_400, peakFactor: 1, readShare: 1 });
+  expect(r.targets.fullest).toEqual({ id: "b", pass: false });
+});
+
+it.each([[5e-10, "a", "near"], [3e-9, "b", "over"]] as const)(
+  "uses the same relative tolerance for limits and largest values at a difference of %s", (delta, id, status) => {
+    const components = [part("f", "frontend"), part("a", "server", 1, 1, 1), part("b", "server", 1, 1, 1 + delta)];
+    const lines = [line("f", "a"), line("f", "b", { calls: 1 + delta })];
+    const load = { users: 1, requestsPerUser: 86_400, peakFactor: 1, readShare: 1 };
+    const r = computeTraffic({ components, lines, load, targets: { maxPercent: 100, maxCost: 2 } }).result!;
+    expect.soft(r.nodes.b!.status).toBe(status);
+    expect.soft(r.targets.fullest).toEqual({ id, pass: id === "a" });
+    expect.soft(r.targets.cost).toEqual({ id, pass: id === "a" });
+  },
+);
+
+it("keeps SQL reachable by writes through a perfect cache after a server fails", () => {
+  const r = run([front, { ...writeThrough, units: 2 }, servers[0], { ...sql, units: 2 }], [
+    line("f", "cache"), line("cache", "db"), line("f", "a"), line("a", "db"),
+  ]);
+  expect(r.singlePoints).toEqual([]);
+});
+
+it("picks the half-percent higher price and fullness for both targets", () => {
+  const r = run([front, part("a", "server", 100, 1, 100), part("b", "server", 100, 1, 100.50)],
+    [line("f", "a"), line("f", "b", { calls: 1.005 })]);
+  expect.soft(r.targets.cost?.id).toBe("b");
+  expect.soft(r.targets.fullest?.id).toBe("b");
+});
+
+it("counts a one-unit CDN at the end of a path as a single point", () => {
+  expect(run([front, part("cdn", "cdn")], [line("f", "cdn")]).singlePoints).toEqual(["cdn"]);
+});

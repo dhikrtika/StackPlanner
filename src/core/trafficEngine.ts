@@ -51,12 +51,12 @@ interface Edge {
   factor: number;
 }
 
-function shares(values: (number | undefined)[], ids: string[], problems: Problem[]) {
+function shares(values: (number | undefined)[], ids: string[], problems?: Problem[]) {
   const assigned = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const missing = values.filter((v) => v === undefined).length;
   const rest = missing ? Math.max(0, 1 - assigned) / missing : 0;
   const total = assigned + rest * missing;
-  if (Math.abs(total - 1) > 1e-12) problems.push({ kind: "shares", ids });
+  if (Math.abs(total - 1) > 1e-12) problems?.push({ kind: "shares", ids });
   return values.map((value) => total ? (value ?? rest) / total : 1 / values.length);
 }
 
@@ -126,13 +126,13 @@ function hitRate({ component }: Part) {
   return component.kind === "cache" || component.kind === "cdn" ? component.hitRate : 0;
 }
 
-function cap(part: Part, mix: Mix) {
-  return part.queueOnly && part.capacity !== null && total(mix) > part.capacity
-    ? part.capacity / total(mix) : 1;
+function cap(part: Part, mix: Mix, rate = 1) {
+  if (!part.queueOnly || part.capacity === null) return 1;
+  const capacity = part.capacity / rate;
+  return total(mix) > capacity ? capacity / total(mix) : 1;
 }
 
-function transfer(edge: Edge, input: Mix, limited: boolean): Mix {
-  const scale = edge.factor * (limited ? cap(edge.source, input) : 1);
+function transfer(edge: Edge, input: Mix, scale = edge.factor * cap(edge.source, input)): Mix {
   const reads = input.reads * (1 - hitRate(edge.source)) * scale;
   const writes = input.writes * scale;
   if (edge.line.carries === "reads") return { reads: reads + writes, writes: 0 };
@@ -140,21 +140,27 @@ function transfer(edge: Edge, input: Mix, limited: boolean): Mix {
   return { reads, writes };
 }
 
-function propagate(order: Part[], rate: number, readShare: number, limited = true, removed?: Part) {
+function propagate(order: Part[], rate: number, readShare: number, scale = cap, removed?: Part) {
   const received = new Map<Part, Mix>();
   for (const part of order) {
-    if (part === removed) {
-      received.set(part, { reads: 0, writes: 0 });
-      continue;
-    }
     const input = rate * part.share;
-    const mix = { reads: input * readShare, writes: input * (1 - readShare) };
-    for (const edge of part.incoming) {
-      const sent = transfer(edge, received.get(edge.source)!, limited);
+    received.set(part, { reads: input * readShare, writes: input * (1 - readShare) });
+  }
+  for (const part of order) {
+    if (part === removed) continue;
+    const input = received.get(part)!;
+    const fraction = scale(part, input);
+    const reroute = removed && part.component.kind === "loadBalancer" && part.outgoing.some((e) => e.target === removed);
+    const edges = reroute ? part.outgoing.filter((e) => e.target !== removed) : part.outgoing;
+    const split = reroute ? shares(edges.map((e) => e.line.share), [part.component.id]) : null;
+    for (let i = 0; i < edges.length; i++) {
+      const edge = edges[i];
+      const mix = received.get(edge.target);
+      if (!mix) continue; // Blocked by a cycle.
+      const sent = transfer(edge, input, fraction * (split?.[i] ?? edge.factor));
       mix.reads += sent.reads;
       mix.writes += sent.writes;
     }
-    received.set(part, mix);
   }
   return received;
 }
@@ -166,64 +172,77 @@ interface Threshold {
 }
 
 function thresholds(order: Part[], readShare: number) {
-  const linear = propagate(order, 1, readShare, false);
+  // Ignoring caps gives the initial slope. Excluding their outputs leaves only paths that grow forever.
+  const linear = propagate(order, 1, readShare, () => 1);
+  const growth = propagate(order, 1, readShare, (p) => p.queueOnly && p.capacity !== null ? 0 : 1);
   const firstCap = new Map<Part, number>();
-  const lastCap = new Map<Part, number>();
   const result = new Map<Part, Threshold>();
   const caps = new Set<number>();
+  let nested = false;
   // Reuse each trial across the graph, especially when many parts have the same limit.
   const trials = new Map<number, Map<Part, Mix>>();
   function at(part: Part, rate: number) {
     let flows = trials.get(rate);
     if (!flows) {
-      flows = propagate(order, rate, readShare);
+      // Work per frontend request so even huge trial rates cannot overflow upstream of a cap.
+      flows = propagate(order, 1, readShare, (p, mix) => cap(p, mix, rate));
       trials.set(rate, flows);
     }
-    return total(flows.get(part)!);
+    return total(flows.get(part)!) * rate;
   }
   for (const part of order) {
     const slope = total(linear.get(part)!);
     let first = Infinity;
-    let last = part.share ? Infinity : 0;
     for (const edge of part.incoming) {
-      if (!total(transfer(edge, linear.get(edge.source)!, false))) continue;
+      if (!total(transfer(edge, linear.get(edge.source)!, edge.factor))) continue;
       first = Math.min(first, firstCap.get(edge.source)!);
-      last = Math.max(last, lastCap.get(edge.source)!);
     }
     const estimate = part.capacity && slope ? part.capacity / slope : Infinity;
     let rate = estimate > 0 && Number.isFinite(estimate) ? estimate : null;
     let formula = `${part.capacity} / ${slope}`;
+    const direct = total(growth.get(part)!);
     if (rate !== null && rate > first) {
-      rate = crossing(rate, last, caps, part.capacity!, (x) => at(part, x));
+      rate = crossing(rate, direct, caps, nested, part.capacity!, (x) => at(part, x));
       formula = `${rate} frontend req/s delivers ${part.capacity} req/s after caps`;
     }
     result.set(part, { rate, formula });
     const capAt = part.queueOnly && rate !== null ? rate : Infinity;
-    if (Number.isFinite(capAt)) caps.add(capAt);
+    if (Number.isFinite(capAt)) {
+      caps.add(capAt);
+      if (first < Infinity) {
+        nested = true;
+        // A small uncapped input can still change the mix long after the worker fills.
+        if (direct) caps.add(Math.min(Number.MAX_VALUE, part.capacity! / direct));
+      }
+    }
     firstCap.set(part, Math.min(first, capAt));
-    lastCap.set(part, Math.min(last, capAt));
   }
   return result;
 }
 
-// Uncapped flow bounds demand from above, so no earlier crossing than estimate is possible.
-// Sample cap onsets and powers of two. Refine visible peaks before bisecting the first crossing.
-// Several turns within one interval can still hide a peak from the samples.
-function crossing(estimate: number, lastCap: number, caps: Set<number>, limit: number, at: (rate: number) => number) {
-  let low = 2 ** Math.floor(Math.log2(estimate));
-  let next = low * 2;
-  const cuts = [...caps].filter((rate) => rate > low).sort((a, b) => a - b);
+// A shallow peak (less than 0.1% over the limit) can hide between samples if the curve turns twice.
+function crossing(estimate: number, growth: number, caps: Set<number>, nested: boolean,
+  limit: number, at: (rate: number) => number) {
+  const cuts = [...caps].sort((a, b) => a - b);
+  const last = cuts.at(-1)!;
+  const end = Math.min(Number.MAX_VALUE, growth ? limit / growth * 2 : last * 1e12);
+  let low = Math.min(estimate, 2 ** Math.floor(Math.log2(estimate)));
   let value = at(low);
   let high = low;
   let i = 0;
-  while (exceeds(limit, value)) {
+  while (value < limit) {
+    if (caps.has(high) && !exceeds(limit, value)) break;
     const previous = low;
     low = high;
-    high = Math.min(cuts[i] ?? Infinity, next);
-    if (!Number.isFinite(high)) return null;
-    if (high === cuts[i]) i++;
-    if (high === next) next *= 2;
+    // With no cap feeding another cap, only the uncapped paths change after the last cut.
+    if (!nested && low >= last) return growth ? low + (limit - value) / growth : null;
+    while (cuts[i] <= low) i++;
+    const next = cuts[i] ?? Infinity;
+    const nearCap = low < (cuts[i - 1] ?? 0) * 128 || low > next / 128;
+    high = Math.min(next, low * (nearCap ? 1.025 : 2), end);
+    if (high <= low) return null;
     const sample = at(high);
+    if (!Number.isFinite(sample)) return null;
     if (exceeds(value, sample) && (previous === low || exceeds(value, at(previous)))) {
       const peak = findPeak(previous, high, at);
       if (!exceeds(limit, at(peak))) {
@@ -232,14 +251,12 @@ function crossing(estimate: number, lastCap: number, caps: Set<number>, limit: n
         break;
       }
     }
-    // A flat stretch can end when a later upstream cap changes the mix.
-    if (low >= lastCap && low >= (cuts.at(-1) ?? 0) && sample === value) return null;
     value = sample;
   }
   for (let j = 0; j < 55; j++) {
     const mid = low + (high - low) / 2;
     if (mid === low || mid === high) break;
-    if (exceeds(limit, at(mid))) low = mid;
+    if (at(mid) < limit) low = mid;
     else high = mid;
   }
   return high;
@@ -259,7 +276,7 @@ function describeInput(part: Part, flows: Map<Part, Mix>, demand: string, readSh
   const mix = flows.get(part)!;
   function sum(key: keyof Mix | "total") {
     const terms = part.incoming.map((edge) => {
-      const sent = transfer(edge, flows.get(edge.source)!, true);
+      const sent = transfer(edge, flows.get(edge.source)!);
       return `${edge.line.from} (${key === "total" ? total(sent) : sent[key]})`;
     });
     if (part.component.kind === "frontend") {
@@ -272,7 +289,7 @@ function describeInput(part: Part, flows: Map<Part, Mix>, demand: string, readSh
 }
 
 function describeLine(edge: Edge, input: Mix) {
-  const mix = transfer(edge, input, true);
+  const mix = transfer(edge, input);
   const scale = cap(edge.source, input) < 1 ? `× (${edge.source.capacity} / ${total(input)}) ` : "";
   const factor = `${scale}× ${edge.factor}`;
   const reads = `${input.reads} × (1 − ${hitRate(edge.source)}) ${factor}`;
@@ -291,7 +308,7 @@ function describeLine(edge: Edge, input: Mix) {
 
 // Ignore rounding noise at inclusive thresholds, e.g. 350 × (1 − 0.8).
 function exceeds(value: number, limit: number) {
-  return value - limit > 8 * Number.EPSILON * Math.max(value, limit);
+  return value - limit > 1e-9 * Math.max(value, limit);
 }
 
 function measure(part: Part, average: ReturnType<typeof describeInput>, peak: ReturnType<typeof describeInput>,
@@ -301,8 +318,11 @@ function measure(part: Part, average: ReturnType<typeof describeInput>, peak: Re
   const judgedPercent = queueOnly && capacity ? average.total / capacity * 100 : percent;
   const status = judgedPercent === null ? "none" : exceeds(judgedPercent, 100) ? "over" : exceeds(70, judgedPercent) ? "ok" : "near";
   const backlog = queueOnly && capacity ? Math.max(0, peak.total - capacity) : null;
-  const users = (factor: number) => rate !== null && factor && requestsPerUser
-    ? rate * 86_400 / requestsPerUser / factor : null;
+  function users(factor: number) {
+    if (rate === null || !factor || !requestsPerUser) return null;
+    const count = rate / factor * (86_400 / requestsPerUser);
+    return Number.isFinite(count) ? count : null;
+  }
   const basis = queueOnly ? "average" : "peak";
   const breaksAt = users(queueOnly ? 1 : peakFactor);
   const fallsBehindAt = queueOnly ? users(peakFactor) : null;
@@ -327,23 +347,19 @@ function failurePoints(order: Part[], nodes: Record<string, Measurement | null>,
   return active.filter((part) => {
     if (part.component.units !== 1 || part.component.kind === "frontend") return false;
     if (!part.outgoing.length) return true;
-    const remaining = propagate(order, 1, readShare, false, part);
+    const remaining = propagate(order, 1, readShare, () => 1, part);
     return active.some((p) => p !== part && !total(remaining.get(p)!));
   }).map((p) => p.component.id).sort();
 }
 
 function maximum(parts: Part[], limit: number | undefined, get: (id: string) => number | null, sum?: number) {
   if (limit === undefined) return null;
-  let highest = -1;
-  let result = null;
+  const highest = parts.reduce((max, p) => Math.max(max, get(p.component.id) ?? -1), -1);
   for (const { component: { id } } of parts) {
     const value = get(id);
-    if (value !== null && exceeds(value, highest)) {
-      highest = value;
-      result = { id, pass: !exceeds(sum ?? value, limit) };
-    }
+    if (value !== null && !exceeds(highest, value)) return { id, pass: !exceeds(sum ?? highest, limit) };
   }
-  return result;
+  return null;
 }
 
 function evaluate(input: Parsed) {
