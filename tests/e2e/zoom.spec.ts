@@ -240,13 +240,12 @@ for (const z of [0.56, 1, 2]) {
   });
 }
 
-test("one pixel of click jitter selects without moving a card", async ({ page }) => {
+test("fast drag follows the first 40 pixels before release", async ({ page }) => {
   await open(page, JSON.stringify(layout(1)));
   const before = (await cards(page).boundingBox())!;
   await page.mouse.move(before.x + 20, before.y + 20);
   await page.mouse.down();
-  await page.mouse.move(before.x + 21, before.y + 20);
+  await page.mouse.move(before.x + 60, before.y + 20);
+  await expect.poll(async () => (await cards(page).boundingBox())!.x - before.x).toBeCloseTo(40, 1);
   await page.mouse.up();
-  expect(await cards(page).boundingBox()).toEqual(before);
-  await expect(page.locator(".react-flow__node")).toHaveClass(/selected/);
 });
