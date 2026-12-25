@@ -201,7 +201,7 @@ for (const view of ["builder", "shared"]) {
     if (view === "shared") await expect.soft(node).not.toHaveAccessibleDescription(description);
     else await expect.soft(node).toHaveAccessibleDescription(description);
     await expect(node).toHaveAccessibleDescription(/Supabase, Free/);
-    await expect(node).toHaveAccessibleName("Backup, SQL, over limit, 120 percent full, 0 dollars a month");
+    await expect(node).toHaveAccessibleName("Backup, SQL, over limit, 120 percent full, 25 dollars a month");
     await expect(node.getByTestId("canvas-card")).toHaveAttribute("aria-hidden", "true");
   });
 }
