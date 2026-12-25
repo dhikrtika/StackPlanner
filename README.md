@@ -2,7 +2,7 @@
 
 **System Design & AI Cost Planner** — design your app architecture (backend + AI) on a visual canvas, simulate user growth to find bottlenecks and see when free tiers break, and estimate your monthly cloud + AI token cost before you write any code.
 
-> 🚧 Work in progress. See [PLAN.md](PLAN.md) for scope and milestones.
+> 🚧 Work in progress.
 
 ## Tech stack
 Next.js · TypeScript · Tailwind CSS · React Flow · Supabase · Vercel

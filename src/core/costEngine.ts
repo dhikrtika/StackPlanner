@@ -3,7 +3,7 @@ import type { NodeKind, PlanChoice, Workload } from "@/shared/types";
 /** We treat every month as 30 days. */
 export const DAYS_PER_MONTH = 30;
 
-/** Status thresholds, as fractions of the limit (PLAN.md: <70% calm, 70–100% warn, >100% over). */
+/** Status thresholds, as fractions of the limit (<70% calm, 70–100% warn, >100% over). */
 export const WARN_AT = 0.7;
 export const OVER_AT = 1;
 

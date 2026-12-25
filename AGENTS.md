@@ -11,8 +11,7 @@
 **Rules:**
 - No excuse comments (`// temporary workaround`, `// TODO hack`) and no `eslint-disable` / `@ts-ignore` to silence errors — fix the cause.
 - No unsolicited markdown docs.
-- Update `FEATURE_MAP.md` whenever a user-facing feature is added or changed.
-- `PLAN.md` holds the approved scope and milestones; ask before going beyond it.
+- The plan and feature map are private notes, kept out of Git. Ask before going beyond the task's scope, and report any user-facing feature you add or change.
 - New logic in `src/core` gets unit tests.
 - Never `git push` (blocked by `.claude/settings.json`). The user pushes to GitHub themselves; just say the branch is ready.
 - Commits and PRs carry no AI attribution (no Claude co-author trailer, no "Generated with" footer); enforced by `.githooks/commit-msg`. The user is the sole author.
