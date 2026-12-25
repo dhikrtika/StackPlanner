@@ -302,3 +302,118 @@ it("explains the demand needed to saturate a part without dividing by null", () 
   expect(r.nodes.f!.steps.percent).not.toContain("/ null");
   expect(r.nodes.db!.steps.breaksAt).toContain("500 / 1");
 });
+
+it("finds the first crossing before a second cap changes the mix and lowers demand", () => {
+  const components = [
+    part("f", "frontend"), part("q", "queue"), part("small", "worker", 50), part("p", "queue"),
+    part("big", "worker", 200), { ...part("cache", "cache"), hitRate: 1 }, part("db", "sql", 98),
+  ];
+  const lines = [
+    line("f", "q", { carries: "writes" }), line("q", "small"), line("small", "p"),
+    line("f", "p", { calls: 0.5, carries: "writes" }), line("f", "p", { carries: "reads" }),
+    line("p", "big"), line("big", "cache"), line("cache", "db"),
+  ];
+  const at = (users: number) => run(components, lines, { users, requestsPerUser: 86_400, peakFactor: 1 }).nodes.db!;
+  expect(at(96).peak.total).toBeCloseTo(98);
+  expect(at(100).peak.total).toBeCloseTo(100);
+  expect(at(131).peak.total).toBeCloseTo(93.71);
+  expect(at(131).breaksAt).toBeCloseTo(96);
+  const queued = run([...components, part("out", "queue"), part("end", "worker", 98)],
+    [...lines, line("db", "out"), line("out", "end")], { requestsPerUser: 86_400, peakFactor: 2 });
+  expect(queued.nodes.end!.breaksAt).toBeCloseTo(96);
+  expect(queued.nodes.end!.fallsBehindAt).toBeCloseTo(48);
+});
+
+it("detects loss of the only writes even when a cache still receives reads", () => {
+  const components = [front, { ...cache, units: 2, hitRate: 1 }, servers[1], { ...sql, units: 2 }];
+  const lines = [line("f", "cache", { carries: "reads" }), line("f", "b", { carries: "writes" }),
+    line("b", "cache"), line("cache", "db")];
+  const demand = { users: 86_400, requestsPerUser: 100, peakFactor: 1 };
+  expect(run(components, lines, demand).singlePoints).toEqual(["b"]);
+  expect(run(components, [...lines, line("f", "db")], demand).singlePoints).toEqual([]);
+});
+
+it("breaks cost and fullness ties by id despite rounding noise in either input order", () => {
+  const components = [part("f", "frontend"), part("a", "server", 300, 1, 0.3), part("b", "server", 100, 3, 0.1)];
+  const lines = [line("f", "a", { calls: 0.3 }), line("f", "b", { calls: 0.1 }), line("f", "b", { calls: 0.2 })];
+  const demand = { users: 1, requestsPerUser: 86_400, peakFactor: 1, readShare: 1 };
+  for (const r of [run(components, lines, demand), run([...components].reverse(), [...lines].reverse(), demand)]) {
+    expect.soft(r.targets.cost?.id).toBe("a");
+    expect.soft(r.targets.fullest?.id).toBe("a");
+  }
+});
+
+it("handles 200 parts and 19,310 lines in under 500 ms", () => {
+  const components = [part("f", "frontend"), part("q", "queue"), part("w", "worker", 100)];
+  const lines = [...feed, line("w", "0"), line("f", "0", { calls: 1e-8 })];
+  for (let i = 0; i <= 196; i++) {
+    components.push(part(String(i), "server", 500));
+    for (let j = 0; j < i; j++) lines.push(line(String(j), String(i), { calls: 1 / i }));
+  }
+  expect(lines).toHaveLength(19_310);
+  const start = performance.now();
+  const r = run(components, lines, perSecond);
+  const elapsed = performance.now() - start;
+  expect(r.nodes["196"]!.peak.total).toBeCloseTo(100.0000015);
+  expect(r.nodes["196"]!.breaksAt! / 1e8).toBeCloseTo(230_400);
+  expect(r.singlePoints).toEqual(["0", "196", "q"]);
+  expect(elapsed).toBeLessThan(500);
+});
+
+it("rejects an out-of-range balancer line share with no result", () => {
+  const r = computeTraffic({ load, components: [front, balancer, sql],
+    lines: [line("f", "lb"), line("lb", "db", { share: 1.1 })] });
+  expect(r.result).toBeNull();
+  expect(r.errors.length).toBeGreaterThan(0);
+});
+
+it("compares the $600 target to the sum of two $400 components", () => {
+  const r = run([{ ...front, price: 400 }, { ...sql, price: 400 }], [line("f", "db")]);
+  expect(r.targets.cost).toEqual({ id: "db", pass: false });
+});
+
+it("explains the worker capacity and the average used for judgment", () => {
+  const w = run(queued, feed, perSecond).nodes.w!;
+  expect(w.steps.capacity).toBe("2 × 50");
+  expect(w.steps.judgedPercent).toContain("average 30 / 100");
+});
+
+it("caps both periods when a queue itself is fed only by a queue", () => {
+  const r = run([...queued, part("q2", "queue", 40)], [line("f", "q"), line("q", "q2"), line("q2", "w")],
+    { ...perSecond, requestsPerUser: 60 });
+  expect(r.nodes.w!.average.total).toBeCloseTo(40);
+  expect(r.nodes.w!.peak.total).toBeCloseTo(40);
+});
+
+it("applies a nested balancer split to its own half of the traffic", () => {
+  const r = run([front, balancer, part("inner", "loadBalancer"), sql, ...servers], [
+    line("f", "lb"), line("lb", "db"), line("lb", "inner"),
+    line("inner", "a", { share: 0.6 }), line("inner", "b", { share: 0.4 }),
+  ], { ...perSecond, requestsPerUser: 20 });
+  expect(r.nodes.a!.peak.total).toBeCloseTo(30);
+  expect(r.nodes.b!.peak.total).toBeCloseTo(20);
+});
+
+it("ignores in-range shares outside frontend and balancer splits but checks their range", () => {
+  const components = [front, { ...servers[0], share: 0, hitRate: 1 }, sql];
+  const lines = [line("f", "a", { share: 0 }), line("a", "db")];
+  expect(run(components, lines, perSecond).nodes.db!.peak.total).toBeCloseTo(150);
+  expect(computeTraffic({ load, components, lines: [line("a", "db", { share: -1 })] }).result).toBeNull();
+  expect(computeTraffic({ load, components: [{ ...sql, share: 2 }], lines }).result).toBeNull();
+});
+
+it("finds an interior peak when two capped branches change mix in opposite directions", () => {
+  const components = [front, { ...cache, hitRate: 1 }, part("db", "sql", 79 / 52)];
+  const lines = [line("cache", "db")];
+  for (const n of [1, 10]) {
+    components.push(part("q" + n, "queue"), part("w" + n, "worker", n),
+      part("p" + n, "queue"), part("v" + n, "worker", 1));
+    lines.push(line("f", "q" + n, { calls: n, carries: n === 1 ? "reads" : "writes" }),
+      line("q" + n, "w" + n), line("w" + n, "p" + n),
+      line("f", "p" + n, { carries: n === 1 ? "writes" : "reads" }),
+      line("p" + n, "v" + n), line("v" + n, "cache"));
+  }
+  // For x >= 1, writes = x/(1+x) + 10/(10+x). At x = 3 this first reaches 3/4 + 10/13.
+  const r = run(components, lines, { users: 4, requestsPerUser: 86_400, peakFactor: 1 });
+  expect(r.nodes.db!.breaksAt).toBeCloseTo(3, 8);
+});

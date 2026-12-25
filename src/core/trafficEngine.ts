@@ -140,9 +140,13 @@ function transfer(edge: Edge, input: Mix, limited: boolean): Mix {
   return { reads, writes };
 }
 
-function propagate(order: Part[], rate: number, readShare: number, limited = true, stop?: Part) {
+function propagate(order: Part[], rate: number, readShare: number, limited = true, removed?: Part) {
   const received = new Map<Part, Mix>();
   for (const part of order) {
+    if (part === removed) {
+      received.set(part, { reads: 0, writes: 0 });
+      continue;
+    }
     const input = rate * part.share;
     const mix = { reads: input * readShare, writes: input * (1 - readShare) };
     for (const edge of part.incoming) {
@@ -151,7 +155,6 @@ function propagate(order: Part[], rate: number, readShare: number, limited = tru
       mix.writes += sent.writes;
     }
     received.set(part, mix);
-    if (part === stop) break;
   }
   return received;
 }
@@ -167,6 +170,17 @@ function thresholds(order: Part[], readShare: number) {
   const firstCap = new Map<Part, number>();
   const lastCap = new Map<Part, number>();
   const result = new Map<Part, Threshold>();
+  const caps = new Set<number>();
+  // Reuse each trial across the graph, especially when many parts have the same limit.
+  const trials = new Map<number, Map<Part, Mix>>();
+  function at(part: Part, rate: number) {
+    let flows = trials.get(rate);
+    if (!flows) {
+      flows = propagate(order, rate, readShare);
+      trials.set(rate, flows);
+    }
+    return total(flows.get(part)!);
+  }
   for (const part of order) {
     const slope = total(linear.get(part)!);
     let first = Infinity;
@@ -180,39 +194,65 @@ function thresholds(order: Part[], readShare: number) {
     let rate = estimate > 0 && Number.isFinite(estimate) ? estimate : null;
     let formula = `${part.capacity} / ${slope}`;
     if (rate !== null && rate > first) {
-      rate = crossing(order, part, readShare, rate, last);
+      rate = crossing(rate, last, caps, part.capacity!, (x) => at(part, x));
       formula = `${rate} frontend req/s delivers ${part.capacity} req/s after caps`;
     }
     result.set(part, { rate, formula });
     const capAt = part.queueOnly && rate !== null ? rate : Infinity;
+    if (Number.isFinite(capAt)) caps.add(capAt);
     firstCap.set(part, Math.min(first, capAt));
     lastCap.set(part, Math.min(last, capAt));
   }
   return result;
 }
 
-/** After a cap, a second path may still grow. Bracket and bisect using actual capped flows. */
-function crossing(order: Part[], part: Part, readShare: number, estimate: number, lastCap: number) {
-  const limit = part.capacity!;
-  const at = (rate: number) => total(propagate(order, rate, readShare, true, part).get(part)!);
-  let low = estimate;
-  let high = estimate;
-  let value = at(high);
+// Uncapped flow bounds demand from above, so no earlier crossing than estimate is possible.
+// Sample cap onsets and powers of two. Refine visible peaks before bisecting the first crossing.
+// Several turns within one interval can still hide a peak from the samples.
+function crossing(estimate: number, lastCap: number, caps: Set<number>, limit: number, at: (rate: number) => number) {
+  let low = 2 ** Math.floor(Math.log2(estimate));
+  let next = low * 2;
+  const cuts = [...caps].filter((rate) => rate > low).sort((a, b) => a - b);
+  let value = at(low);
+  let high = low;
+  let i = 0;
   while (exceeds(limit, value)) {
+    const previous = low;
     low = high;
-    high *= 2;
+    high = Math.min(cuts[i] ?? Infinity, next);
     if (!Number.isFinite(high)) return null;
-    const next = at(high);
-    // Equal samples alone cannot rule out a small, still-growing parallel path.
-    if (low >= lastCap && next === value) return null;
-    value = next;
+    if (high === cuts[i]) i++;
+    if (high === next) next *= 2;
+    const sample = at(high);
+    if (exceeds(value, sample) && (previous === low || exceeds(value, at(previous)))) {
+      const peak = findPeak(previous, high, at);
+      if (!exceeds(limit, at(peak))) {
+        low = previous;
+        high = peak;
+        break;
+      }
+    }
+    // A flat stretch can end when a later upstream cap changes the mix.
+    if (low >= lastCap && low >= (cuts.at(-1) ?? 0) && sample === value) return null;
+    value = sample;
   }
-  for (let i = 0; i < 55; i++) {
+  for (let j = 0; j < 55; j++) {
     const mid = low + (high - low) / 2;
+    if (mid === low || mid === high) break;
     if (exceeds(limit, at(mid))) low = mid;
     else high = mid;
   }
   return high;
+}
+
+// Narrow a rise followed by a fall, assuming one maximum between the outer samples.
+function findPeak(left: number, right: number, at: (rate: number) => number) {
+  for (let i = 0; i < 50; i++) {
+    const third = (right - left) / 3;
+    if (at(left + third) < at(right - third)) left += third;
+    else right -= third;
+  }
+  return left + (right - left) / 2;
 }
 
 function describeInput(part: Part, flows: Map<Part, Mix>, demand: string, readShare: number) {
@@ -281,25 +321,15 @@ function measure(part: Part, average: ReturnType<typeof describeInput>, peak: Re
 
 type Measurement = ReturnType<typeof measure>;
 
-// In a DAG the first node cut off by a failure must lose every active incoming line directly.
-function failurePoints(order: Part[], nodes: Record<string, Measurement | null>) {
-  const critical = new Set<Part>();
-  for (const part of order) {
-    const node = nodes[part.component.id]!;
-    if (!node.average.total && !node.peak.total) continue;
-    if (!part.outgoing.length) critical.add(part);
-    if (part.share) continue;
-    const parents = new Set<Part>();
-    for (const edge of part.incoming) {
-      const source = nodes[edge.line.from]!;
-      if (total(transfer(edge, source.average, true)) || total(transfer(edge, source.peak, true))) {
-        parents.add(edge.source);
-      }
-    }
-    if (parents.size === 1) critical.add([...parents][0]);
-  }
-  return [...critical].filter(({ component: c }) => c.units === 1 && c.kind !== "frontend")
-    .map((p) => p.component.id).sort();
+// Positive caps preserve both channels, so a single replay per outage suffices for reachability.
+function failurePoints(order: Part[], nodes: Record<string, Measurement | null>, readShare: number) {
+  const active = order.filter(({ component: { id } }) => nodes[id]!.average.total || nodes[id]!.peak.total);
+  return active.filter((part) => {
+    if (part.component.units !== 1 || part.component.kind === "frontend") return false;
+    if (!part.outgoing.length) return true;
+    const remaining = propagate(order, 1, readShare, false, part);
+    return active.some((p) => p !== part && !total(remaining.get(p)!));
+  }).map((p) => p.component.id).sort();
 }
 
 function maximum(parts: Part[], limit: number | undefined, get: (id: string) => number | null, sum?: number) {
@@ -308,7 +338,7 @@ function maximum(parts: Part[], limit: number | undefined, get: (id: string) => 
   let result = null;
   for (const { component: { id } } of parts) {
     const value = get(id);
-    if (value !== null && value > highest) {
+    if (value !== null && exceeds(value, highest)) {
       highest = value;
       result = { id, pass: !exceeds(sum ?? value, limit) };
     }
@@ -346,7 +376,7 @@ function evaluate(input: Parsed) {
       });
     }
   }
-  const singlePoints = failurePoints(order, nodes);
+  const singlePoints = failurePoints(order, nodes, load.readShare);
   const costSteps = parts.map(({ component: { id } }) => `${id} (${costs[id].value})`).join(" + ") || "0";
   const fullest = blocked.length ? null : maximum(parts, targets.maxPercent, (id) => nodes[id]!.judgedPercent);
   const cost = maximum(parts, targets.maxCost, (id) => costs[id].value, totalCost);
