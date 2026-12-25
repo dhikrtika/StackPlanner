@@ -1,0 +1,130 @@
+import { expect, test, type Page } from "@playwright/test";
+import { resolve } from "node:path";
+import { defaults } from "../canvases";
+
+const name = "<b>😀" + "W".repeat(55);
+const project = {
+  ...defaults, workload: { ...defaults.workload, dau: 5000 }, edges: [],
+  nodes: [name, "Backup"].map((label, i) => ({
+    id: String(i), label, x: 70 + i * 350, y: 150, kind: "sql", service: "supabase", plan: "free",
+  })),
+};
+
+// Mount the real client component with a local project and stub only Next navigation.
+async function shared(page: Page) {
+  const { build } = await import("vite");
+  const result = await build({
+    configFile: false, logLevel: "error",
+    resolve: { alias: { "@": resolve("src") } },
+    plugins: [{
+      name: "shared-fixture", enforce: "pre",
+      resolveId(id) {
+        if (id === resolve("fixture")) return "\0fixture";
+        if (["fixture", "next/navigation", "next/link"].includes(id)) return "\0" + id;
+      },
+      load(id) {
+        if (id === "\0next/navigation") return "export const useRouter = () => ({})";
+        if (id === "\0next/link") return 'export default "a"';
+        if (id === "\0fixture") return `
+          import { createRoot } from "react-dom/client";
+          import { createElement } from "react";
+          import { SharedView } from "@/ui/SharedView";
+          createRoot(document.body).render(createElement(SharedView, {project: ${JSON.stringify(project)}}));
+        `;
+      },
+    }],
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
+    build: { write: false, lib: { entry: "fixture", formats: ["iife"], name: "Shared" } },
+  });
+  if ("close" in result) throw Error("Unexpected watch mode");
+  const bundle = Array.isArray(result) ? result[0] : result;
+  const response = await page.request.get("/app");
+  const styles = (await response.text()).match(/<html[^>]*>|<body[^>]*>|<link[^>]+rel="stylesheet"[^>]*>/g);
+  await page.route("**/fixture", route => route.fulfill({ contentType: "text/html", body: `<!doctype html>${styles?.join("")}</body></html>` }));
+  await page.goto("/fixture");
+  await page.addScriptTag({ content: bundle.output[0].code });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+for (const view of ["builder", "shared"]) {
+  test(`${view} card details follow hover, focus and window edges`, async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    if (view === "shared") await shared(page);
+    else {
+      await page.goto("/");
+      await page.evaluate(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+      await page.goto("/app");
+    }
+    const nodes = page.locator(".react-flow__node");
+    const first = nodes.first();
+    const tip = page.getByRole("tooltip");
+    await expect(first).toBeVisible();
+    for (const zoom of [1, 0.56]) {
+      await page.locator(".react-flow__pane").evaluate((el, z) => {
+        const { x, y } = el.getBoundingClientRect();
+        const scale = new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")!).transform).a;
+        el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -500 * Math.log2(z / scale), clientX: x, clientY: y }));
+      }, zoom);
+      await expect(first).toHaveCSS("width", zoom === 1 ? "188px" : /278/);
+      const bounds = (await first.boundingBox())!;
+      await page.mouse.move(bounds.x + 20, bounds.y + 20);
+      await expect(tip).toContainText(name);
+      await expect(tip.locator("b")).toHaveCount(0);
+      await expect(tip).toContainText("Over limit. 120% of its limit.");
+      await expect(tip).toContainText("Supabase, Free");
+      await expect(tip).toContainText("Breaks first, at about 4,200 daily users.");
+      await expect(tip).toHaveCSS("pointer-events", "none");
+      await expect(tip).toHaveCSS("font-weight", "500");
+      await expect(tip).toHaveCSS("line-height", "16px");
+      await expect(tip).toHaveCSS("font-size", "12px");
+      await expect(first).toHaveAttribute("aria-describedby", new RegExp(await tip.getAttribute("id") || "missing"));
+      if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/${view}-${zoom}.png` });
+      await page.keyboard.press("Escape");
+      await expect(tip).toBeHidden();
+      await page.mouse.move(1, 1);
+      await first.focus();
+      await page.keyboard.press("Tab");
+      await expect(nodes.last()).toBeFocused();
+      await expect(tip).toContainText("Supabase, Free");
+      await expect(tip).not.toContainText("Breaks first");
+      await page.keyboard.press("Shift+Tab");
+      await expect(tip).toContainText(name);
+      for (const [x, y] of [[1, 1], [1099, 799]]) {
+        await first.evaluate((el, [x, y, zoom]) => {
+          const box = el.getBoundingClientRect();
+          el.style.translate = `${(x - (x === 1 ? box.left : box.right)) / (zoom)}px ${(y - (y === 1 ? box.top : box.bottom)) / (zoom)}px`;
+        }, [x, y, zoom]);
+        await expect.poll(() => tip.evaluate(el => {
+          const b = el.getBoundingClientRect();
+          return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && el.scrollWidth <= el.clientWidth;
+        })).toBe(true);
+        const card = (await first.boundingBox())!;
+        await expect.poll(async () => {
+          const box = (await tip.boundingBox())!;
+          return y === 1 ? box.y - card.y - card.height : card.y - box.y - box.height;
+        }).toBeCloseTo(y === 1 ? 8 : 6, 0);
+        await first.evaluate(el => el.style.removeProperty("translate"));
+      }
+      await page.keyboard.press("Escape");
+      await expect(tip).toBeHidden();
+      await first.blur();
+    }
+    if (view === "shared") {
+      const before = await first.getAttribute("style");
+      await first.dragTo(nodes.last());
+      await expect(first).toHaveAttribute("style", before!);
+      await first.click();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Delete");
+      await expect(nodes).toHaveCount(2);
+      await expect(first).not.toHaveClass(/selected|draggable/);
+    } else {
+      const strip = page.getByTestId("bottleneck-banner");
+      await expect(strip).toHaveText(`${Array.from(name).slice(0, 30).join("")}… (Supabase Free) runs out of database space first, at about 4,200 DAU.`);
+      expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await first.hover();
+      await first.click();
+      await expect(first).toHaveClass(/selected/);
+    }
+  });
+}

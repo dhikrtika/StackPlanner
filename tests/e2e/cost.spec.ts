@@ -33,9 +33,11 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   await expect(dauInput(page)).toHaveValue("5,000");
   await expect(card(page, "database")).toHaveAttribute("data-status", "over");
   await expect(page.getByTestId("node-summary")).toContainText("Breaks at ~4,200 DAU");
+  await page.setViewportSize({ width: 1100, height: 800 });
   await expect(page.getByTestId("bottleneck-banner")).toHaveText(
-    "Supabase Free runs out of database space first, at about 4,200 DAU",
+    "Database (Supabase Free) runs out of database space first, at about 4,200 DAU.",
   );
+  expect((await page.getByTestId("bottleneck-banner").boundingBox())!.height).toBeLessThan(40);
   await expect(page.getByTestId("breaking-label")).toHaveText("4.2k");
   await expect(total(page)).toHaveText("$25.00");
   await expect(page.getByLabel("Where this number comes from")).toContainText(
@@ -147,7 +149,7 @@ test("labels, counts and the bottleneck strip stay readable", async ({ page }) =
   await expect(card(page, "frontend")).toHaveAttribute("data-bottleneck", "true");
 
   const strip = page.getByTestId("bottleneck-banner");
-  await expect(strip).toContainText("Vercel Hobby runs out");
+  await expect(strip).toContainText("Web app (Vercel Hobby) runs out");
   const bounds = (await strip.boundingBox())!;
   expect(bounds.y + bounds.height).toBeLessThanOrEqual((await card(page, "frontend").boundingBox())!.y);
 

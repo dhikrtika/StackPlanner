@@ -20,6 +20,9 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await page.goto("/app");
     const card = page.getByTestId("canvas-card");
     await expect(card).toHaveAttribute("data-status", state);
+    await card.hover();
+    const copy = state === "warn" ? "Near limit" : state === "over" ? "Over limit" : "OK";
+    await expect(page.getByRole("tooltip")).toContainText(shown === null ? "No limit." : `${copy}. ${shown}% of its limit.`);
     const box = (await card.boundingBox())!;
     expect([box.width, box.height]).toEqual([188, 77]);
     const icon = (await card.locator("[data-icon]").boundingBox())!;
@@ -77,6 +80,11 @@ test("saved kinds have distinct drawings and long names stay within two lines", 
     await expect(name).toHaveText(nodes[i].label);
     expect(await name.evaluate(el => [el.clientWidth, el.scrollWidth, el.clientHeight, getComputedStyle(el).webkitLineClamp])).toEqual([114, 114, 40, "2"]);
     await expect(card).toContainText("No service");
+    await card.hover();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toContainText("No service chosen.");
+    await expect(tip).toContainText(nodes[i].label);
+    expect(await tip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(card.locator('[data-testid="node-cost"], [data-testid="gauge"], button')).toHaveCount(0);
   }
 });

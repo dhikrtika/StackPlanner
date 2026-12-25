@@ -106,6 +106,7 @@ for (const z of [0.56, 0.8, 1.5]) {
     const card = cards(page).first();
     const before = (await card.boundingBox())!;
     await page.mouse.move(before.x + 20, before.y + 20);
+    await expect(page.getByRole("tooltip")).toBeVisible();
     await page.mouse.down();
     await page.mouse.move(before.x + 41, before.y + 62, { steps: 8 });
     await page.mouse.up();
