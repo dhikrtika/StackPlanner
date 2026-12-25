@@ -60,7 +60,7 @@ export function Canvas() {
       {isHydrated && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
           <div className="max-w-sm rounded border border-dashed border-control bg-surface p-6 text-center">
-            <p className="font-medium text-ink">Your canvas is empty</p>
+            <p className="text-card text-ink">Your canvas is empty</p>
             <p className="mt-1 text-body text-muted">
               Add a building block from the left, then drag from one card&apos;s right dot to another
               card&apos;s left dot to connect them.

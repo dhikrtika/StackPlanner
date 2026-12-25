@@ -84,8 +84,8 @@ function PlanToggle({ service, plan, onChange }: { service: ServiceDef; plan: Pl
           role="radio"
           aria-checked={plan === o.id}
           onClick={() => onChange(o.id)}
-          className={`flex h-9 items-center justify-between gap-1 rounded border px-4 text-strong ${
-            plan === o.id ? "border-ink bg-ink text-surface" : "border-control bg-surface text-ink hover:border-ink"
+          className={`flex h-9 items-center justify-between gap-1 rounded border px-2.5 text-strong ${
+            plan === o.id ? "border-ink bg-ink text-surface forced-colors:border-2" : "border-control bg-surface text-ink hover:border-ink"
           }`}
         >
           <span className="truncate">{o.name}</span>
@@ -158,7 +158,7 @@ function Formula({ result }: { result: NodeResult }) {
       </h3>
       {meters.map((m) => (
         <div key={m.id} className="flex flex-col gap-1">
-          <p className="tabular-nums text-xs leading-4 text-muted">{m.formula}</p>
+          <p className="tabular-nums text-xs text-muted">{m.formula}</p>
           {m.limit !== null && (
             <LimitRow plan={result.plan} limit={formatQuantity(m.limit, m.unit)} gap={formatQuantity(m.usage - m.limit, m.unit)} over={m.usage > m.limit} />
           )}
@@ -184,7 +184,7 @@ function Formula({ result }: { result: NodeResult }) {
           </>
         )}
       </div>
-      <p className="text-xs leading-4 text-muted">
+      <p className="text-xs text-muted">
         Assumes {lowerFirst(meters.map((m) => m.assumption.replace(/^≈ /, "~")).join("; "))}. {service.note}
       </p>
       <Source service={service} />

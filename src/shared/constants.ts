@@ -7,12 +7,12 @@ export const COMPONENT_KINDS = [
   "sql", "nosql", "cache", "fileStorage", "search", "vectorDb", "queue", "llm",
 ] as const;
 
-/** Display name, accent color and short hint for each node kind. */
-export const NODE_KIND_META: Record<NodeKind, { label: string; color: string; hint: string }> = {
-  frontend: { label: "Frontend", color: "#2563EB", hint: "Web or mobile app" },
-  backend: { label: "Backend", color: "#7C3AED", hint: "API or server" },
-  database: { label: "Database", color: "#16A34A", hint: "Postgres, KV…" },
-  llm: { label: "LLM", color: "#EA580C", hint: "AI model API" },
+/** Display name and short hint for each node kind. */
+export const NODE_KIND_META: Record<NodeKind, { label: string; hint: string }> = {
+  frontend: { label: "Frontend", hint: "Web or mobile app" },
+  backend: { label: "Backend", hint: "API or server" },
+  database: { label: "Database", hint: "Postgres, KV…" },
+  llm: { label: "LLM", hint: "AI model API" },
 };
 
 /** Largest project (as JSON text, in bytes) we accept for sharing. Matches the DB check. */

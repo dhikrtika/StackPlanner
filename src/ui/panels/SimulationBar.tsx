@@ -77,8 +77,8 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
   return (
     <div className="relative w-[300px] min-[1440px]:w-[400px]">
       <div className="relative h-5">
-        <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 bg-tone" />
-        <div className="absolute left-0 top-1/2 h-1 -translate-y-1/2 bg-ink" style={{ width: fill }} />
+        <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-xs bg-line" />
+        <div className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-xs bg-ink" style={{ width: fill }} />
         {TICKS.map((t) => (
           <span
             key={t}
@@ -145,7 +145,7 @@ export function SimulationBar() {
         <span className="flex items-center gap-1.5 text-xs text-muted">
           <UsersIcon size={12} /> Daily active users
         </span>
-        <label className="flex h-9 w-[136px] items-center gap-0.5 rounded border border-control bg-surface pl-2 pr-2.5 focus-within:border-ink">
+        <label className="dau-field flex h-9 w-[136px] items-center gap-0.5 rounded border border-control bg-surface pl-2 pr-2.5 focus-within:border-ink">
           <AmountInput
             label="Daily active users"
             value={workload.dau}

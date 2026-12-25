@@ -8,7 +8,7 @@ import type { NodeKind } from "@/shared/types";
 import { Cost, planLine } from "../cost";
 import { FlameIcon, KIND_ICONS, PlusIcon, TriangleIcon, XCircleIcon } from "../icons";
 
-/** Status colours from tokens.md: calm is grey on purpose, never green. */
+/** Calm is grey on purpose, never green. */
 export const STATUS_STYLE: Record<Status, { bar: string; text: string }> = {
   calm: { bar: "bg-control", text: "text-muted" },
   warn: { bar: "bg-status-near", text: "text-status-near" },
@@ -51,7 +51,7 @@ export function Title({ kind, label, result }: { kind: NodeKind; label: string; 
     <div>
       <KindRow kind={kind} />
       <p className="mt-1 truncate text-card text-ink">{label}</p>
-      {result?.service && <p className="truncate text-xs leading-4 text-muted">{planLine(result)}</p>}
+      {result?.service && <p className="truncate text-xs text-muted">{planLine(result)}</p>}
     </div>
   );
 }
@@ -66,7 +66,7 @@ export function StatusPercent({ status, percent }: { status: Status; percent: nu
   );
 }
 
-export function UsageBar({ status, percent, className = "h-1" }: { status: Status; percent: number; className?: string }) {
+export function UsageBar({ status, percent, className }: { status: Status; percent: number; className: string }) {
   return (
     <div className={`overflow-hidden rounded-xs bg-tone ${className}`}>
       <div className={`h-full rounded-xs ${STATUS_STYLE[status].bar}`} style={{ width: `${Math.min(100, percent)}%` }} />

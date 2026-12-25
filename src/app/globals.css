@@ -11,47 +11,54 @@
   --color-status-near: #8f4e00;
   --color-status-over: #a82d10;
 
-  --text-panel: 18px;
-  --text-panel--line-height: 23px;
+  --text-panel: 1.125rem;
+  --text-panel--line-height: 1.4375rem;
   --text-panel--font-weight: 600;
-  --text-brand: 16px;
-  --text-brand--line-height: 21px;
+  --text-brand: 1rem;
+  --text-brand--line-height: 1.3125rem;
   --text-brand--font-weight: 700;
-  --text-card: 15px;
-  --text-card--line-height: 20px;
+  --text-card: 0.9375rem;
+  --text-card--line-height: 1.25rem;
   --text-card--font-weight: 600;
-  --text-field: 14px;
-  --text-field--line-height: 18px;
+  --text-field: 0.875rem;
+  --text-field--line-height: 1.125rem;
   --text-field--font-weight: 500;
-  --text-strong: 13px;
-  --text-strong--line-height: 17px;
+  --text-strong: 0.8125rem;
+  --text-strong--line-height: 1.0625rem;
   --text-strong--font-weight: 600;
-  --text-body: 13px;
-  --text-body--line-height: 19px;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.1875rem;
   --text-body--font-weight: 400;
-  --text-total: 22px;
-  --text-total--line-height: 29px;
+  --text-total: 1.375rem;
+  --text-total--line-height: 1.8125rem;
   --text-total--font-weight: 600;
 }
 
 @theme inline {
-  --font-sans: var(--font-hanken), system-ui, sans-serif;
+  --font-sans: var(--font-hanken);
 }
 
 body {
   @apply bg-canvas font-sans text-body text-ink;
-  letter-spacing: 0;
 }
 
-.button-primary {
-  @apply inline-flex h-9 items-center justify-center rounded bg-ink px-4 text-strong text-surface;
+@layer components {
+  .button-primary {
+    @apply inline-flex h-9 items-center justify-center rounded bg-ink px-4 text-strong text-surface;
+  }
 }
 
+.dau-field:has(:focus-visible),
 body :focus-visible,
 body .react-flow .selectable:focus-visible,
 body .react-flow :focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 2px;
+}
+
+.dau-field input:focus-visible,
+body .react-flow .react-flow__edge.selectable:focus-visible {
+  outline: none;
 }
 
 .react-flow {
@@ -69,6 +76,22 @@ body .react-flow :focus-visible {
 
 .react-flow .react-flow__controls-button {
   @apply border-line bg-surface text-ink hover:bg-tone;
+}
+
+.react-flow .react-flow__controls-button:focus-visible {
+  z-index: 1;
+}
+
+.react-flow .react-flow__controls-button:disabled {
+  @apply text-muted;
+}
+
+.react-flow .react-flow__controls-button:disabled svg {
+  fill-opacity: 1;
+}
+
+body .react-flow .react-flow__attribution a:focus-visible {
+  outline-offset: 0;
 }
 
 .react-flow .react-flow__attribution,

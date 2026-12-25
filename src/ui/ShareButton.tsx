@@ -71,7 +71,7 @@ export function ShareButton({ onShare }: { onShare: ShareProject }) {
       </button>
 
       {state.status === "done" && (
-        <div className="absolute right-0 top-10 z-20 w-[352px] rounded border border-line bg-surface p-3">
+        <div className="absolute right-0 top-11 z-20 w-[352px] rounded border border-line bg-surface p-3">
           <p className="text-strong text-ink">Read-only link ready</p>
           <div className="mt-2 flex gap-2">
             <input
@@ -102,9 +102,9 @@ export function ShareButton({ onShare }: { onShare: ShareProject }) {
       {state.status === "error" && (
         <div
           role="alert"
-          className="absolute right-0 top-10 z-20 w-[352px] rounded border border-line bg-surface px-3 py-6"
+          className="absolute right-0 top-11 z-20 w-[352px] rounded border border-line bg-surface p-3"
         >
-          <p className="text-body text-balance text-ink">{ERROR_TEXT[state.error]}</p>
+          <p className="text-body text-ink">{ERROR_TEXT[state.error]}</p>
           <div className="mt-2 flex gap-3">
             {canRetry && (
               <button type="button" onClick={share} className="text-strong text-ink underline">
