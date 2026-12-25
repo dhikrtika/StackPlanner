@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   emptyProject,
   generateProjectId,
@@ -116,6 +116,18 @@ describe("size limit", () => {
 });
 
 describe("share ids", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("takes all 8 characters from the crypto random source by default", () => {
+    const getRandomValues = vi.fn((bytes: Uint8Array) => {
+      bytes.set(bytes.map((_, i) => i));
+      return bytes;
+    });
+    vi.stubGlobal("crypto", { getRandomValues });
+    expect(generateProjectId()).toBe("ABCDEFGH");
+    expect(getRandomValues).toHaveBeenCalledTimes(1);
+  });
+
   it("makes 8 alphanumeric characters", () => {
     for (let i = 0; i < 200; i++) {
       const id = generateProjectId();
