@@ -71,7 +71,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
 
   const fitted = useMemo(() => fitCards(points, width, height, minZoom, bannerBottom),
     [points, width, height, bannerBottom, minZoom]);
-  const fit = () => fitted && void setViewport(fitted.viewport);
+  const fit = () => fitted && void setViewport(fitted);
 
   const cost = useCost();
   const results = useMemo(() => new Map(cost.nodes.map(n => [n.nodeId, n])), [cost]);
@@ -113,7 +113,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
       style={{ backgroundColor: "var(--color-canvas)" }}
     >
       {anchor && active && <CardTooltip anchor={anchor} kind={kindName(active.data.componentKind)} />}
-      <Controls showInteractive={false} showFitView={false} orientation={fitted?.horizontal ? "horizontal" : "vertical"}>
+      <Controls showInteractive={false} showFitView={false} orientation="horizontal">
         <ControlButton className="react-flow__controls-fitview" title="Fit View" aria-label="Fit View" onClick={fit}>
           <FitIcon />
         </ControlButton>
