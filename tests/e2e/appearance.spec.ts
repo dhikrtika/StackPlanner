@@ -9,7 +9,11 @@ const { dau, requestsPerUser, aiCallsPerUser, tokensIn, tokensOut } = DEFAULT_WO
 const project = { version: 2, nodes, edges: [], workload: { dau, requestsPerUser, aiCallsPerUser, tokensIn, tokensOut } };
 
 async function clipped(labels: Locator) {
-  return labels.evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent));
+  return labels.evaluateAll(elements => elements.filter(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().width > el.getBoundingClientRect().width;
+  }).map(el => el.textContent));
 }
 
 for (const [width, height] of [[1440, 900], [1100, 800]]) {
@@ -30,8 +34,15 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
       await row.click();
       const choices = page.getByRole("radio");
       await expect(choices).toHaveCount(2);
-      expect.soft(await clipped(choices.locator("span")), service.name).toEqual([]);
-      await choices.first().click();
+      for (const selected of [1, 0]) {
+        if (selected === 0) await choices.first().click();
+        await expect(choices.nth(selected)).toBeChecked();
+        for (const forcedColors of ["none", "active"] as const) {
+          await page.emulateMedia({ forcedColors });
+          expect.soft(await clipped(choices.locator("span")), `${service.name}, forced colors ${forcedColors}`).toEqual([]);
+        }
+      }
+      await page.emulateMedia({ forcedColors: "none" });
       await page.getByRole("button", { name: "Close", exact: true }).click();
     }
     await expect(summary).toHaveCount(nodes.length);

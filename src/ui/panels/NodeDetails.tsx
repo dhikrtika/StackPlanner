@@ -82,7 +82,7 @@ function PlanToggle({ service, plan, onChange }: { service: ServiceDef; plan: Pl
           role="radio"
           aria-checked={plan === o.id}
           onClick={() => onChange(o.id)}
-          className={`flex h-9 items-center justify-between gap-1 rounded border px-2.5 text-strong ${
+          className={`flex h-9 items-center justify-between gap-1 rounded border px-2 text-strong ${
             plan === o.id ? "border-ink bg-ink text-surface forced-colors:border-2" : "border-control bg-surface text-ink hover:border-ink"
           }`}
         >
