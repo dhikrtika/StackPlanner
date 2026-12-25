@@ -7,6 +7,7 @@ import {
 import { useLayoutEffect, useMemo, useState } from "react";
 import { BREAKPOINT, fitCards, minimumZoom, NORMAL, SMALL } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
+import { kindName } from "./nodes/KindIcon";
 import { CardTooltip } from "./nodes/CardTooltip";
 import { useCost } from "./cost";
 import { cardDescription, nodeTypes } from "./nodes/ShapeNode";
@@ -42,6 +43,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
   const [hover, setHover] = useState<HTMLElement | null>(null);
   const [focus, setFocus] = useState<HTMLElement | null>(null);
   const anchor = hover ?? focus;
+  const active = anchor && nodes.find(n => n.id === anchor.dataset.id);
   useLayoutEffect(() => {
     if (!anchor) return;
     function dismiss(event: KeyboardEvent) {
@@ -95,7 +97,10 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
         if (event.relatedTarget instanceof Node && node?.contains(event.relatedTarget)) return;
         setHover(node);
       }}
-      onPointerLeave={() => setHover(null)}
+      onPointerLeave={event => {
+        // Touch pointers leave immediately after a tap. Keep read-only details until the next tap.
+        if (event.pointerType !== "touch" || props.elementsSelectable !== false) setHover(null);
+      }}
       onFocusCapture={event => {
         const node = event.target.closest<HTMLElement>(".react-flow__node:focus-visible");
         if (node) setHover(null);
@@ -109,7 +114,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
       forceColorMode="light"
       style={{ backgroundColor: "var(--color-canvas)" }}
     >
-      {anchor && nodes.some(n => n.id === anchor.dataset.id) && <CardTooltip anchor={anchor} />}
+      {anchor && active && <CardTooltip anchor={anchor} kind={kindName(active.data.componentKind)} />}
       <Controls showInteractive={false} showFitView={false} orientation={fitted?.horizontal ? "horizontal" : "vertical"}>
         <ControlButton className="react-flow__controls-fitview" title="Fit View" aria-label="Fit View" onClick={fit}>
           <svg viewBox="0 0 16 16" aria-hidden>
