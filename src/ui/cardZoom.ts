@@ -16,7 +16,7 @@ export function minimumZoom(points: Point[]) {
     for (let j = 0; j < i; j++) {
       const dx = Math.abs(points[i].x - points[j].x);
       const dy = Math.abs(points[i].y - points[j].y);
-      if (dx < NORMAL.width + GAP && dy < NORMAL.height + GAP) continue;
+      if (dx < NORMAL.width && dy < NORMAL.height) continue;
       required = Math.max(required, Math.min((NORMAL.width + GAP) / dx, (NORMAL.height + GAP) / dy));
       if (required >= 1) return 1;
     }
