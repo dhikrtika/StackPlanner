@@ -17,7 +17,7 @@ function Gauge({ percent, status, border, small }: { percent: number; status: St
   const { height: HEIGHT, limit: LIMIT } = small ? SMALL : NORMAL;
   const height = Math.min(HEIGHT, Math.max(2, (HEIGHT - LIMIT) * percent / 100));
   return (
-    <div data-testid="gauge" className="absolute inset-y-0 box-content border-l border-current" style={{ right: border, width: small ? 10 : 12 }}>
+    <div data-testid="gauge" className="forced-color-adjust-none absolute inset-y-0 box-content border-l border-current" style={{ right: border, width: small ? 10 : 12 }}>
       <div className="bg-tone" style={{ height: LIMIT }} />
       {percent > 0 && <div data-testid="level" className={`absolute inset-x-0 bottom-0 ${STATUS_STYLE[status].bar}`} style={{ height }} />}
       <div data-testid="limit" className={`absolute inset-x-0 h-[2px] ${status === "over" ? "bg-surface" : "bg-ink"}`} style={{ top: LIMIT }} />
