@@ -72,6 +72,52 @@ test("a corrupt local save is backed up and the canvas starts fresh", async ({ p
   await expect(page.getByRole("status")).toBeHidden();
 });
 
+test("a corrupt save stays intact when storage refuses writes and removals", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("stackplanner:project", "{broken");
+    const refuse = () => {
+      throw new DOMException("Storage blocked", "SecurityError");
+    };
+    Storage.prototype.setItem = refuse;
+    Storage.prototype.removeItem = refuse;
+  });
+  await page.goto("/app");
+
+  await expect(page.getByText("Your canvas is empty")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Couldn't save");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("status")).toBeHidden();
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await expect(cards(page)).toHaveCount(1);
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe("{broken");
+});
+
+test("edits survive a refresh when the pending import cannot be removed", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const nodes = [{ id: "a", kind: "frontend", label: "Web", x: 40, y: 60 }];
+    localStorage.setItem("stackplanner:pending-import", JSON.stringify({ version: 1, nodes, edges: [] }));
+  });
+  await page.addInitScript(() => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (key === "stackplanner:pending-import") throw new DOMException("Storage blocked", "SecurityError");
+      remove.call(this, key);
+    };
+  });
+  await page.goto("/app");
+  await expect(page.getByRole("status")).toContainText("Copied from a shared link");
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await expect(cards(page)).toHaveCount(2);
+  const edited = await page.evaluate(() => localStorage.getItem("stackplanner:project"));
+  expect(edited).toContain('"backend"');
+
+  await page.reload();
+  await expect(cards(page)).toHaveCount(2);
+  await expect(page.getByRole("status")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(edited);
+});
+
 test("an unknown share link shows a friendly not-found page", async ({ page }) => {
   await page.goto("/p/not-a-valid-id");
   await expect(page.getByRole("heading", { name: "Shared canvas not found" })).toBeVisible();
