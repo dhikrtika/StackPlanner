@@ -450,6 +450,41 @@ describe("safe upgrades", () => {
     expect(storage.data.has(before)).toBe(false);
   });
 
+  it.each(["backup refused", "read refused", "newer canvas"])("keeps edits on a second hydrate with %s", (failure) => {
+    const storage = memoryStorage({ [project]: failure === "newer canvas" ? '{"version":4}' : v2 });
+    if (failure === "backup refused") storage.refuse.setItem = before;
+    else storage.setItem(pendingImport, serializeProject(shared));
+    if (failure === "read refused") storage.refuse.getItem = project;
+    const initial = new Map(storage.data);
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    store.getState().dismissNotice();
+    if (failure !== "backup refused") store.getState().addNode("frontend");
+    store.getState().addNode("llm");
+    const { nodes } = store.getState();
+    store.getState().onConnect({ source: nodes[0].id, target: nodes[nodes.length - 1].id, sourceHandle: null, targetHandle: null });
+    store.getState().setWorkload({ dau: 42 });
+    store.setState({ name: full.name, targets: full.targets });
+    const { edges, workload, name, targets } = store.getState();
+
+    store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ nodes, edges, workload, name, targets });
+    expect(store.getState().notice).toBe(failure === "newer canvas" ? "newer" : "save-failed");
+    expect(storage.data).toEqual(initial);
+  });
+
+  it("keeps the original and queued import when writing the upgrade backup is refused", () => {
+    const storage = memoryStorage({ [project]: v2, [pendingImport]: serializeProject(shared) });
+    const initial = new Map(storage.data);
+    storage.refuse.setItem = before;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(storage.data).toEqual(initial);
+    expect(store.getState().notice).toBe("save-failed");
+    store.getState().addNode("llm");
+    expect(storage.data).toEqual(initial);
+  });
+
   it("protects the local original when an import is waiting", () => {
     const storage = memoryStorage({ [project]: v2, [pendingImport]: JSON.stringify(full) });
     createCanvasStore(storage).getState().hydrate();
