@@ -1,7 +1,12 @@
 import { NodeChangeset } from "@xyflow/react";
 import { createCanvasStore } from "@/ui/store";
 import { expect, it } from "vitest";
-import { minimumZoom } from "@/ui/cardZoom";
+import { cardSize, minimumZoom } from "@/ui/cardZoom";
+
+it("switches the entire card layout at 65% zoom", () => {
+  expect(cardSize(0.649)).toMatchObject({ width: 156, height: 64, gauge: 10, text: 91, gap: 7, padding: 8 });
+  expect(cardSize(0.65)).toMatchObject({ width: 188, height: 77, gauge: 12, text: 114, gap: 9, padding: 11 });
+});
 
 const origin = { x: 0, y: 0 };
 
