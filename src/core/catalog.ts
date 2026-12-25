@@ -224,10 +224,10 @@ export const CATALOG: Catalog = [
     name: "Gemini 3.8 Flash",
     kind: "llm",
     paidPlan: { name: "Paid", basePrice: 0 },
-    meters: tokenMeters(0.75, 3.75),
+    meters: tokenMeters(1.5, 7.5),
     sourceUrl: "https://aistudio.google.com/docs/pricing",
-    checkedAt: CHECKED,
-    note: "Introductory price until 31 Dec 2026; from 1 Jan 2027 it is $1.50 in / $7.50 out per 1M tokens. The rate-limited free tier is not modelled.",
+    checkedAt: "2026-12-25",
+    note: "Price from 1 January 2027 ($0.75 in / $3.75 out per 1M tokens until 31 December 2026). The rate-limited free tier is not modelled.",
   },
   {
     id: "gemini-flash-lite",
