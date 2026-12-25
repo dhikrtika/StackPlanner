@@ -38,6 +38,9 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
     "Database (Supabase Free) runs out of database space first, at about 4,200 DAU.",
   );
   expect((await page.getByTestId("bottleneck-banner").boundingBox())!.height).toBeLessThan(40);
+  await expect.soft(page.getByTestId("bottleneck-banner").locator(".tabular-nums")).toHaveText("4,200 DAU.");
+  const over = await card(page, "database").locator('[data-row="status"] svg').innerHTML();
+  await expect(page.getByTestId("node-summary").locator("svg").first()).toHaveJSProperty("innerHTML", over);
   await expect(page.getByTestId("breaking-label")).toHaveText("4.2k");
   await expect(total(page)).toHaveText("$25.00");
   await expect(page.getByLabel("Where this number comes from")).toContainText(

@@ -81,6 +81,14 @@ for (const view of ["builder", "shared"]) {
       await expect(tip).toHaveCSS("line-height", "16px");
       await expect(tip).toHaveCSS("font-size", "12px");
       await expect(first).toHaveAttribute("aria-describedby", new RegExp(await tip.getAttribute("id") || "missing"));
+      expect(await tip.evaluate(async el => {
+        const measure = el.getBoundingClientRect.bind(el);
+        let reads = 0;
+        el.getBoundingClientRect = () => { reads++; return measure(); };
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        el.getBoundingClientRect = measure;
+        return reads;
+      })).toBe(0);
       if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/${view}-${zoom}.png` });
       await page.keyboard.press("Escape");
       await expect(tip).toBeHidden();
