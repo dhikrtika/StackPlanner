@@ -4,7 +4,7 @@ import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/reac
 import type { NodeResult, Status } from "@/core/costEngine";
 import { formatPercent, formatUSD } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
-import { BREAKPOINT, NORMAL, SMALL } from "../cardZoom";
+import { cardSize } from "../cardZoom";
 import { Cost, useCost } from "../cost";
 import type { CardData, FlowNode } from "../flowMapping";
 import { OverIcon, TriangleIcon } from "../icons";
@@ -13,11 +13,11 @@ import { STATUS_STYLE } from "./parts";
 
 const HANDLE_CLASS = "!h-[7px] !w-[7px] !min-h-0 !min-w-0 !border !border-control !bg-surface";
 
-function Gauge({ percent, status, border, small }: { percent: number; status: Status; border: number; small: boolean }) {
-  const { height: HEIGHT, limit: LIMIT } = small ? SMALL : NORMAL;
+function Gauge({ percent, status, border, size }: { percent: number; status: Status; border: number; size: ReturnType<typeof cardSize> }) {
+  const { height: HEIGHT, limit: LIMIT, gauge } = size;
   const height = Math.min(HEIGHT, Math.max(2, (HEIGHT - LIMIT) * percent / 100));
   return (
-    <div data-testid="gauge" className="forced-color-adjust-none absolute inset-y-0 box-content border-l border-current" style={{ right: border, width: small ? 10 : 12 }}>
+    <div data-testid="gauge" className="forced-color-adjust-none absolute inset-y-0 box-content border-l border-current" style={{ right: border, width: gauge }}>
       <div className="bg-tone" style={{ height: LIMIT }} />
       {percent > 0 && <div data-testid="level" className={`absolute inset-x-0 bottom-0 ${STATUS_STYLE[status].bar}`} style={{ height }} />}
       <div data-testid="limit" className={`absolute inset-x-0 h-[2px] ${status === "over" ? "bg-surface" : "bg-ink"}`} style={{ top: LIMIT }} />
@@ -44,8 +44,8 @@ export function cardDescription(data: CardData, result: NodeResult | undefined) 
 
 export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowNode>) {
   const zoom = useViewportStore(s => s.transform[2]);
-  const small = zoom < BREAKPOINT;
-  const { width, height } = small ? SMALL : NORMAL;
+  const size = cardSize(zoom);
+  const { width, height, gap, padding, text, small } = size;
   const statusText = small ? "text-xs font-semibold" : "text-strong";
   const cost = useCost();
   const result = cost.nodes.find(n => n.nodeId === id);
@@ -63,9 +63,9 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
       className={`pointer-events-auto relative origin-top-left rounded bg-surface ${color}`}
       style={{ width, height, transform: `scale(${1 / zoom})` }}
     >
-      <div className={`flex h-full items-center overflow-hidden rounded ${small ? "gap-[7px] pl-[8px]" : "gap-[9px] pl-[11px]"}`}>
+      <div className="flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
         <KindIcon kind={data.componentKind} />
-        <div className={`flex flex-col text-ink ${small ? "w-[91px]" : "w-[114px] gap-px"}`}>
+        <div className={`flex flex-col text-ink ${small ? "" : "gap-px"}`} style={{ width: text }}>
           <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card"}`}>{name}</p>
           {!result?.service ? (
             <p data-row="status" className={`flex items-center gap-[5px] ${statusText}`}><TriangleIcon size={13} />No service</p>
@@ -80,7 +80,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
             <p data-row="cost" data-testid="node-cost" className="text-xs tabular-nums text-muted"><Cost amount={result.cost} /></p>
           )}
         </div>
-        {result?.service && result.percent !== null && <Gauge small={small} percent={result.percent} status={result.status} border={border} />}
+        {result?.service && result.percent !== null && <Gauge size={size} percent={result.percent} status={result.status} border={border} />}
         <svg className="pointer-events-none absolute inset-0" width={width} height={height} fill="none">
           <rect x={border / 2} y={border / 2} width={width - border} height={height - border} rx={4 - border / 2} stroke="currentColor" strokeWidth={border} />
         </svg>

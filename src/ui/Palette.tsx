@@ -5,7 +5,7 @@ import type { DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS, NODE_KIND_META } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { KIND_ICONS } from "./icons";
-import { BREAKPOINT, NORMAL, SMALL } from "./cardZoom";
+import { cardSize } from "./cardZoom";
 import { useCanvasStore } from "./storeContext";
 
 export function Palette({ bannerBottom }: { bannerBottom: number }) {
@@ -19,7 +19,7 @@ export function Palette({ bannerBottom }: { bannerBottom: number }) {
     const node = store.getState().nodes.at(-1);
     if (!node) return;
     const { x, y, zoom } = getViewport();
-    const size = zoom < BREAKPOINT ? SMALL : NORMAL;
+    const size = cardSize(zoom);
     const left = x + node.position.x * zoom;
     const top = y + node.position.y * zoom;
     const handleRadius = 3.5;

@@ -5,7 +5,7 @@ import {
   type BuiltInEdge, type EdgeProps, type ReactFlowProps,
 } from "@xyflow/react";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { BREAKPOINT, fitCards, minimumZoom, NORMAL, SMALL } from "./cardZoom";
+import { cardSize, fitCards, minimumZoom } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
 import { kindName } from "./nodes/KindIcon";
 import { CardTooltip } from "./nodes/CardTooltip";
@@ -19,7 +19,7 @@ function CardEdge(props: EdgeProps) {
   const source = useInternalNode(props.source)?.internals.positionAbsolute;
   const target = useInternalNode(props.target)?.internals.positionAbsolute;
   if (!source || !target) return null;
-  const size = zoom < BREAKPOINT ? SMALL : NORMAL;
+  const size = cardSize(zoom);
   return (
     <SmoothStepEdge
       {...props}
@@ -79,7 +79,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
   const displayed = useMemo(() => {
-    const size = zoom < BREAKPOINT ? SMALL : NORMAL;
+    const size = cardSize(zoom);
     const width = size.width / zoom;
     const height = size.height / zoom;
     const measured = { width: Math.round(width), height: Math.round(height) };

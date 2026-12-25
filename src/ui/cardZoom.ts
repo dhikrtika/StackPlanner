@@ -1,8 +1,9 @@
 type Point = { x: number; y: number };
 
-export const NORMAL = { width: 188, height: 77, limit: 23 };
-export const SMALL = { width: 156, height: 64, limit: 19 };
-export const BREAKPOINT = 0.65;
+export const NORMAL = { small: false, width: 188, height: 77, limit: 23, gauge: 12, text: 114, gap: 9, padding: 11 };
+const SMALL = { small: true, width: 156, height: 64, limit: 19, gauge: 10, text: 91, gap: 7, padding: 8 };
+const BREAKPOINT = 0.65;
+export const cardSize = (zoom: number) => zoom < BREAKPOINT ? SMALL : NORMAL;
 const MIN_ZOOM = 0.56;
 export const GAP = 8;
 
@@ -32,19 +33,18 @@ export function fitCards(points: Point[], width: number, height: number, minimum
   const dx = Math.max(...xs) - left;
   const dy = Math.max(...ys) - top;
   // Only distances between top-left corners scale. Leave space for the last card.
-  // Keep the control panel clear when cards fill the width. With 15px
-  // margins and 26px buttons it needs 43px horizontally or 95px vertically.
+  const inset = 12, shortSide = 48, longSide = 100;
   const fit = (size: typeof NORMAL) => Math.min(1,
-    dx ? (width - size.width - 24) / dx : 1,
-    dy ? (availableHeight - size.height - 60) / dy : 1);
+    dx ? (width - size.width - 2 * inset) / dx : 1,
+    dy ? (availableHeight - size.height - shortSide - inset) / dy : 1);
   const normal = fit(NORMAL);
-  const preferred = normal >= BREAKPOINT ? normal : Math.min(0.64, fit(SMALL));
+  const preferred = normal >= BREAKPOINT ? normal : Math.min(BREAKPOINT - 0.01, fit(SMALL));
   const zoom = Math.max(minimum, preferred);
-  const size = zoom < BREAKPOINT ? SMALL : NORMAL;
-  const marginX = (width - size.width - dx * zoom) / 2;
-  const spareY = availableHeight - size.height - dy * zoom;
-  const horizontal = marginX < 48 && spareY < 112;
-  const bottom = marginX >= 48 ? 24 : horizontal ? 48 : 100;
+  const { width: w, height: h } = cardSize(zoom);
+  const marginX = (width - w - dx * zoom) / 2;
+  const spareY = availableHeight - h - dy * zoom;
+  const horizontal = marginX < shortSide && spareY < longSide + inset;
+  const bottom = marginX >= shortSide ? 2 * inset : horizontal ? shortSide : longSide;
   const marginY = spareY < bottom ? spareY / 2 : Math.min(spareY / 2, spareY - bottom);
   const y = bannerBottom ? bannerBottom + Math.max(0, marginY) : marginY;
   return {
