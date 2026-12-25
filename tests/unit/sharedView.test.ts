@@ -7,7 +7,7 @@ import { emptyProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import { Cost } from "@/ui/cost";
 import { SharedView } from "@/ui/SharedView";
-import { full, looks } from "../canvases";
+import { full, kinds, looks } from "../canvases";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -35,11 +35,12 @@ it("Duplicate & edit queues the shared name and targets", () => {
   }
 });
 
-it("renders all sixteen kinds as read-only cards with their familiar shapes", () => {
+it("renders all sixteen kinds as read-only cards with their own icons", () => {
   // Let React Flow initialize its own provider from the nodes without waiting for a browser mount.
   vi.mocked(ReactFlowProvider).mockImplementationOnce(({ children }) => createElement(Fragment, null, children));
   const html = renderToStaticMarkup(createElement(SharedView, { project: full }));
   expect(Array.from(html.matchAll(/data-kind="([^"]+)"/g), (m) => m[1])).toEqual(looks);
+  expect(Array.from(html.matchAll(/data-icon="([^"]+)"/g), (m) => m[1])).toEqual(kinds);
 });
 
 // The shared page needs a database, so the browser tests can't open it. React Flow's "light" class is what

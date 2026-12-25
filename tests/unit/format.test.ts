@@ -75,6 +75,8 @@ describe("DAU and percent formatting", () => {
 
   it("formats percents", () => {
     expect(formatPercent(134.2)).toBe("134%");
+    expect(formatPercent(69.9)).toBe("69%");
+    expect(formatPercent(100.4)).toBe("101%");
     expect(formatPercent(0.4)).toBe("<1%");
     expect(formatPercent(0)).toBe("0%");
   });

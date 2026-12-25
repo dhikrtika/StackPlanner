@@ -18,7 +18,7 @@ test("builder text uses Hanken Grotesk at 12px or larger before canvas zoom", as
   const cards = page.getByTestId("canvas-card");
   await expect(cards).toHaveCount(4);
   await expect(cards.filter({ hasText: "API" })).toHaveAttribute("data-status", "warn");
-  const database = cards.filter({ hasText: "Supabase" });
+  const database = cards.filter({ hasText: "Database" });
   await expect(database).toHaveAttribute("data-status", "over");
   await database.click();
   await expect(page.getByRole("combobox", { name: "Service" })).toHaveValue("supabase");
@@ -132,31 +132,31 @@ for (const [url, heading] of [["/", "StackPlanner"], ["/p/not-a-valid-id", "Shar
   });
 }
 
-test("card titles scale with their plan lines", async ({ page }) => {
+test("card titles scale with their status and cost", async ({ page }) => {
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.goto("/app");
   const title = page.getByTestId("canvas-card").getByText("Website", { exact: true });
   for (const root of [16, 32]) {
     await page.evaluate(size => { document.documentElement.style.fontSize = size + "px"; }, root);
-    expect(await title.evaluate(el => [el, el.nextElementSibling!].map(item => {
+    expect(await title.evaluate(el => [el, el.nextElementSibling!, el.nextElementSibling!.nextElementSibling!].map(item => {
       const style = getComputedStyle(item);
       return [parseFloat(style.fontSize), parseFloat(style.lineHeight)];
-    }))).toEqual([[15, 20], [12, 16]].map(row => row.map(value => value * root / 16)));
+    }))).toEqual([[15, 20], [13, 17], [12, 16]].map(row => row.map(value => value * root / 16)));
   }
 });
 
 test("cards expose their labels and distinguish near and over in icon, percentage and level", async ({ page }) => {
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.goto("/app");
-  for (const [label, color] of [["API backend", "rgb(143, 78, 0)"], ["Database database", "rgb(168, 45, 16)"]]) {
-    const card = page.getByTestId("canvas-card").filter({ hasText: label.split(" ")[0] });
+  for (const [label, color] of [["API, Server, near limit", "rgb(143, 78, 0)"], ["Database, SQL, over limit", "rgb(168, 45, 16)"]]) {
+    const card = page.getByTestId("canvas-card").filter({ hasText: label.split(",")[0] });
     const percent = card.getByText(/^\d+%$/);
     await expect(percent).toBeVisible();
-    expect.soft(await card.getAttribute("aria-label")).toBe(label);
+    expect.soft(await card.getAttribute("aria-label")).toContain(label);
     expect.soft(await percent.evaluate(el => [
       getComputedStyle(el.querySelector("svg")!).stroke,
       getComputedStyle(el).color,
-      getComputedStyle(el.parentElement!.nextElementSibling!.firstElementChild!).backgroundColor,
+      getComputedStyle(el.closest('[data-testid="canvas-card"]')!.querySelector('[data-testid="level"]')!).backgroundColor,
     ])).toEqual([color, color, color]);
   }
 });
