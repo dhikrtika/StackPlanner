@@ -110,7 +110,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           });
           if (!backedUp) {
             saveBlocked = true;
-            set({ ...projectToFlow(result.project), isHydrated: true, notice: "save-failed" });
+            set({ ...(!get().isHydrated && projectToFlow(result.project)), isHydrated: true, notice: "save-failed" });
             return;
           }
         }
