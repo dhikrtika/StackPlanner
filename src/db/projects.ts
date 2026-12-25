@@ -39,7 +39,10 @@ export async function createProject(project: Project, makeId: () => string = gen
 /** Loads a shared project. Returns null when the id is malformed, unknown, or the stored data is unusable. */
 export async function getProject(id: string): Promise<Project | null> {
   if (!isValidProjectId(id)) return null;
-  const { data, error } = await supabase().from("projects").select("data").eq("id", id).maybeSingle();
+  // `get: true` because supabase-js only retries GET requests, and rpc sends POST by default.
+  const { data, error } = await supabase()
+    .rpc("get_project", { project_id: id }, { get: true })
+    .maybeSingle<{ data: unknown }>();
   if (error) throw new Error(`Could not load project: ${error.message}`);
   if (!data) return null;
   const check = validateProject(data.data);

@@ -24,8 +24,8 @@ const project: Project = {
   workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 
-async function readRow(id: string) {
-  const { data, error } = await anon.from("projects").select("id, data, version").eq("id", id).maybeSingle();
+async function readData(id: string) {
+  const { data, error } = await anon.rpc("get_project", { project_id: id }, { get: true });
   expect(error).toBeNull();
   return data;
 }
@@ -56,18 +56,31 @@ describe("anon can create and read", () => {
   });
 });
 
-describe("anon cannot change or remove", () => {
-  it("UPDATE leaves the row unchanged (verified by reading it again)", async () => {
-    const before = await readRow(sharedId);
-    await anon.from("projects").update({ version: 99, data: { hacked: true } }).eq("id", sharedId);
-    const after = await readRow(sharedId);
-    expect(after).toEqual(before);
-    expect(after?.version).toBe(2);
+describe("anon cannot read the table directly", () => {
+  it("rejects listing every canvas", async () => {
+    const { data, error } = await anon.from("projects").select("id").limit(1);
+    expect(error?.code).toBe("42501");
+    expect(data).toBeNull();
   });
 
-  it("DELETE leaves the row in place (verified by reading it again)", async () => {
-    await anon.from("projects").delete().eq("id", sharedId);
-    expect(await readRow(sharedId)).not.toBeNull();
+  it("rejects reading a row by id", async () => {
+    const { data, error } = await anon.from("projects").select("data").eq("id", sharedId);
+    expect(error?.code).toBe("42501");
+    expect(data).toBeNull();
+  });
+});
+
+describe("anon cannot change or remove", () => {
+  it("UPDATE is refused and leaves the canvas unchanged (verified by reading it again)", async () => {
+    const { error } = await anon.from("projects").update({ version: 99, data: { hacked: true } }).eq("id", sharedId);
+    expect(error?.code).toBe("42501");
+    expect(await readData(sharedId)).toEqual([{ data: project }]);
+  });
+
+  it("DELETE is refused and leaves the canvas in place (verified by reading it again)", async () => {
+    const { error } = await anon.from("projects").delete().eq("id", sharedId);
+    expect(error?.code).toBe("42501");
+    expect(await readData(sharedId)).toEqual([{ data: project }]);
   });
 });
 
