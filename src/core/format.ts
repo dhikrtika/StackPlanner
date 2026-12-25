@@ -30,6 +30,11 @@ export function formatCost(amount: number): string {
   return amount >= 1_000_000 ? compactUsd.format(amount) : exact;
 }
 
+export function formatCardCost(amount: number): string {
+  if (amount >= 1_000_000 || (amount < 10 && !Number.isInteger(amount))) return formatCost(amount);
+  return formatUSD(Math.round(amount)).slice(0, -3);
+}
+
 const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /** Rounds to 2 significant figures, for "about" numbers: 3731 -> 3700. */

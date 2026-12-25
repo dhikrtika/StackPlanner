@@ -224,7 +224,6 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
     const usage = driverTotal * m.perDriver;
     const rawLimit = plan === "free" ? (m.freeLimit ?? null) : paidLimit(m.paid);
     const limit = rawLimit !== null && Number.isFinite(rawLimit) ? rawLimit : null;
-    const unlimited = rawLimit === Infinity;
     return {
       id: m.id,
       label: m.label,
@@ -232,7 +231,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
       runsOutOf: m.runsOutOf ?? m.label.toLowerCase(),
       usage,
       limit,
-      percent: unlimited ? 0 : limit === null ? null : (usage / limit) * 100,
+      percent: limit === null ? null : (usage / limit) * 100,
       paidCost: paidMeterCost(m.paid, usage),
       formula: meterFormula(m, workload, usage),
       assumption: m.assumption,

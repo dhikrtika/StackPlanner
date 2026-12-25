@@ -339,3 +339,10 @@ describe("quantities", () => {
     expect(formatQuantity(value, unit)).toBe(expected);
   });
 });
+
+it("keeps unlimited Pages usage uncapped even on Free", () => {
+  const result = computeNode({ id: "web", service: "cloudflare-pages", plan: "free" }, workload(5000), CATALOG);
+  expect(result).toMatchObject({ percent: null, status: "none", limitingMeter: null, breakingDau: null, cost: 0 });
+  expect(result.meters[0]).toMatchObject({ limit: null, percent: null });
+  expect(result.meters[0].usage).toBeGreaterThan(0);
+});
