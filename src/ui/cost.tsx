@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { CATALOG } from "@/core/catalog";
 import { chargesByUse, computeProject, type NodeInput, type NodeResult, type ProjectResult } from "@/core/costEngine";
-import { formatCost, formatUSD } from "@/core/format";
+import { formatCost, formatCount, formatUSD, roundAbout } from "@/core/format";
 import type { Workload } from "@/shared/types";
 import type { FlowNode } from "./flowMapping";
 import { useCanvas } from "./storeContext";
@@ -54,4 +54,11 @@ export function planLine(result: NodeResult, overHint = false, separator = " · 
     return `${service.name}${separator}${service.freePlan ?? "Free"}`;
   }
   return `${service.name}${separator}${service.paidPlan.name}`;
+}
+
+export function breakingPoint(dau: number, compact = false): string {
+  if (dau < 1) return "below 1 daily user";
+  const count = roundAbout(dau);
+  if (count === 1) return "at about 1 daily user";
+  return `at about ${formatCount(count)} ${compact ? "DAU" : "daily users"}`;
 }

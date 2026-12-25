@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback } from "react";
-import { formatCount, roundAbout } from "@/core/format";
 import { kindName } from "../nodes/KindIcon";
 import { useCanvas } from "../storeContext";
-import { planLine, useCost } from "../cost";
+import { breakingPoint, planLine, useCost } from "../cost";
 import { FlameIcon } from "../icons";
 
 export function BottleneckBanner({ onResize }: { onResize: (bottom: number) => void }) {
@@ -31,9 +30,9 @@ export function BottleneckBanner({ onResize }: { onResize: (bottom: number) => v
       >
         <FlameIcon size={13} className="shrink-0 text-ink" />
         <span className="wrap-anywhere">
-          {name} ({planLine(bottleneck, false, " ")}) runs out of {bottleneck.limitingMeter.runsOutOf} first, at about{" "}
+          {name} ({planLine(bottleneck, false, " ")}) runs out of {bottleneck.limitingMeter.runsOutOf} first,{" "}
           <span className="tabular-nums text-xs font-medium text-ink">
-            {formatCount(roundAbout(bottleneck.breakingDau))} DAU.
+            {breakingPoint(bottleneck.breakingDau, true)}.
           </span>
         </span>
       </p>

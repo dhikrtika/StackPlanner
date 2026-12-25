@@ -3,8 +3,8 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { NodeResult } from "@/core/costEngine";
-import { formatCount, formatPercent, roundAbout } from "@/core/format";
-import { planLine, useCost } from "../cost";
+import { formatPercent } from "@/core/format";
+import { breakingPoint, planLine, useCost } from "../cost";
 
 const labels = { calm: "OK", warn: "Near limit", over: "Over limit", none: "No limit" };
 
@@ -57,8 +57,8 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
       {result?.service && <div>{planLine(result, false, ", ")}</div>}
       {resource && result && result.breakingDau !== null && (
         <div>
-          {resource} {result === cost.firstToBreak ? "· Breaks first," : "runs out"} at about{" "}
-          {formatCount(roundAbout(result.breakingDau))} daily users.
+          {resource} {result === cost.firstToBreak ? "· Breaks first," : "runs out"}{" "}
+          {breakingPoint(result.breakingDau)}.
         </div>
       )}
     </div>,
