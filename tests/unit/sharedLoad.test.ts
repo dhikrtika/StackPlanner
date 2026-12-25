@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Project } from "@/shared/types";
 
 // The shared page shows "Couldn't load this canvas · Try again" when getProject throws,
 // and "not found" when it returns null. These tests keep those two cases apart.
@@ -41,6 +42,34 @@ describe("loading a shared project", () => {
     vi.useFakeTimers();
     const getProject = await loadGetProject(async () => json({ message: "upstream down", code: "PGRST000" }, 503));
     await settleRetries(getProject("abcdEFGH"));
+  });
+
+  it("throws when the database refuses the call or doesn't have the function yet", async () => {
+    const denied = await loadGetProject(async () => json({ message: "permission denied", code: "42501" }, 401));
+    await expect(denied("abcdEFGH")).rejects.toThrow(/Could not load project/);
+    const missing = await loadGetProject(async () => json({ message: "no function", code: "PGRST202" }, 404));
+    await expect(missing("abcdEFGH")).rejects.toThrow(/Could not load project/);
+  });
+
+  it("asks the get_project function for that one id and returns its canvas", async () => {
+    const project: Project = {
+      version: 2,
+      nodes: [{ id: "n_web", kind: "frontend", label: "Web", x: 0, y: 0, service: null, plan: "free" }],
+      edges: [],
+      workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
+    };
+    const fetchSpy = vi.fn<typeof fetch>(async () => json([{ data: project }]));
+    const getProject = await loadGetProject(fetchSpy);
+    await expect(getProject("abcdEFGH")).resolves.toEqual(project);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toBe("https://example.supabase.co/rest/v1/rpc/get_project?project_id=abcdEFGH");
+    expect(init?.method).toBe("GET");
+  });
+
+  it("returns null when the stored data is unusable", async () => {
+    const getProject = await loadGetProject(async () => json([{ data: { hacked: true } }]));
+    await expect(getProject("abcdEFGH")).resolves.toBeNull();
   });
 
   it("returns null for an id that doesn't exist, so the page says not found", async () => {
