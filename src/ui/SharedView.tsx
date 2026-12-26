@@ -9,6 +9,7 @@ import type { Project } from "@/shared/types";
 import { CostContext, useProjectCost } from "./cost";
 import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
+import { cardTraffic, TrafficContext } from "./traffic";
 import { projectToFlow } from "./flowMapping";
 import { queueImport } from "./store";
 
@@ -16,6 +17,7 @@ export function SharedView({ project }: { project: Project }) {
   const router = useRouter();
   const [{ nodes, edges, workload }] = useState(() => projectToFlow(project));
   const [styledEdges] = useState(() => styleEdges(edges));
+  const [traffic] = useState(() => cardTraffic(project));
   const cost = useProjectCost(nodes, workload);
   const [failed, setFailed] = useState(false);
 
@@ -51,20 +53,22 @@ export function SharedView({ project }: { project: Project }) {
       )}
       <main className="min-h-0 flex-1" data-testid="canvas">
         <CostContext.Provider value={cost}>
-          <ReactFlowProvider initialNodes={nodes}>
-            <CardFlow
-              nodes={nodes}
-              edges={styledEdges}
-              ariaLabelConfig={{ "node.a11yDescription.default": "" }}
-              nodesFocusable
-              edgesFocusable={false}
-              nodesDraggable={false}
-              nodesConnectable={false}
-              elementsSelectable={false}
-              deleteKeyCode={null}
-              fitView
-            />
-          </ReactFlowProvider>
+          <TrafficContext.Provider value={traffic}>
+            <ReactFlowProvider initialNodes={nodes}>
+              <CardFlow
+                nodes={nodes}
+                edges={styledEdges}
+                ariaLabelConfig={{ "node.a11yDescription.default": "" }}
+                nodesFocusable
+                edgesFocusable={false}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                elementsSelectable={false}
+                deleteKeyCode={null}
+                fitView
+              />
+            </ReactFlowProvider>
+          </TrafficContext.Provider>
         </CostContext.Provider>
       </main>
     </div>

@@ -190,7 +190,7 @@ test("Escape dismisses the focused tooltip before React Flow handles Escape", as
 test("hovering a card leaves Escape available to number fields and the service menu", async ({ page }) => {
   await page.goto("/app");
   await page.getByRole("button", { name: "Add Database" }).click();
-  const node = page.locator('.react-flow__node:not([data-id="input"])');
+  const node = page.locator('.react-flow__node');
   await node.click();
   const field = page.locator('input[inputmode="numeric"]').first();
   await page.mouse.move(1, 1);

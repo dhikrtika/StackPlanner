@@ -87,7 +87,7 @@ export const nineParts = {
     ["queue", "queue", "Queue", 1, 2, 1, 1000, 10],
     ["worker", "worker", "Worker", 2, 2, 2, 50, 25],
   ] as const).map(([id, kind, label, col, row, units, capacity, price]) => ({
-    id, kind, label, x: 32 + col * 350, y: 100 + row * 190, units, capacity, price,
+    id, kind, label, x: 12 + col * 350, y: 100 + row * 190, units, capacity, price,
     plan: "free" as const, service: null, ...(kind === "cache" && { hitRate: 0.8 }),
   })),
   edges: [

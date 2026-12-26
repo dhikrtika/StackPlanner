@@ -4,6 +4,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ShareProject } from "@/shared/types";
+import { TrafficContext, useCanvasTraffic } from "./traffic";
 import { Canvas } from "./Canvas";
 import { CostContext, useCanvasCost } from "./cost";
 import { NoticeBanner } from "./NoticeBanner";
@@ -33,6 +34,7 @@ export function Builder({ onShare }: { onShare: ShareProject }) {
 }
 
 function Workspace({ onShare }: { onShare: ShareProject }) {
+  const traffic = useCanvasTraffic();
   const cost = useCanvasCost();
   const [bannerBottom, setBannerBottom] = useState(0);
 
@@ -49,7 +51,9 @@ function Workspace({ onShare }: { onShare: ShareProject }) {
         <div className="flex min-h-0 flex-1">
           <Palette bannerBottom={bannerBottom} />
           <main className="relative min-h-0 min-w-0 flex-1">
-            <Canvas bannerBottom={bannerBottom} />
+            <TrafficContext.Provider value={traffic}>
+              <Canvas bannerBottom={bannerBottom} />
+            </TrafficContext.Provider>
             <BottleneckBanner onResize={setBannerBottom} />
           </main>
           <Inspector />

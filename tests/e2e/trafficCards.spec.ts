@@ -97,3 +97,26 @@ test("dragging among twenty connected parts has no task above 50 ms", async ({ p
   expect((await card.boundingBox())!.x).toBeGreaterThan(box.x);
   expect(await monitor.evaluate(stop => stop().filter(t => t > 50))).toEqual([]);
 });
+
+test("a five-digit percentage keeps priority over a million-scale rate at both sizes", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 10000 }], edges: [],
+    workload: { ...nineParts.workload, requestsPerUser: 20000 },
+  });
+  const card = node(page, "frontend");
+  for (const width of [188, 156]) {
+    if (width === 156) {
+      await page.locator(".react-flow__pane").evaluate(el => {
+        const { x, y } = el.getBoundingClientRect();
+        el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true,
+          deltaY: -500 * Math.log2(0.6), clientX: x, clientY: y }));
+      });
+    }
+    await expect(card.getByTestId("canvas-card")).toHaveCSS("width", width + "px");
+    const row = status(page, "frontend");
+    await expect(row).toHaveText(width === 188 ? "11574% 1.2M/s" : "11574%");
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await card.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Receives 1,157,407 requests per second at peak.");
+  }
+});

@@ -158,10 +158,10 @@ test("the largest saved workload leaves room between text and gauge", async ({ p
 });
 
 test("selection preserves gauge colors, divider and ink for OK usage", async ({ page }) => {
-  const nodes = [0, 1, 2].map(i => ({ id: String(i), label: "Main", x: 40, y: 50 + i * 105,
+  const nodes = [0, 1, 2].map(i => ({ id: String(i), label: "Main", x: 340, y: 50 + i * 105,
     kind: ["sql", "server", "serverless"][i], service: ["supabase", "render", "vercel-functions"][i], plan: "free" }));
   const workload = { ...defaults.workload, dau: 3800 };
-  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [...nodes, source], edges: nodes.map(n => feed(n.id)), workload });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [...nodes, { ...source, x: 30, y: 155 }], edges: nodes.map(n => feed(n.id)), workload });
   await page.goto("/app");
   await expect(page.getByTestId("canvas-card")).toHaveCount(4);
   for (const card of await page.locator('[data-testid="canvas-card"]:not([data-kind="frontend"])').all()) {
