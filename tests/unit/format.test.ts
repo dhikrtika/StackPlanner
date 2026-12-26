@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dauToSlider, formatCardCost, formatCost, formatCount, formatShortCount, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau, stepDau, formatAmount } from "@/core/format";
+import { formatComparison, dauToSlider, formatCardCost, formatCost, formatCount, formatShortCount, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau, stepDau, formatAmount } from "@/core/format";
 
 describe("formatUSD", () => {
   it("formats costs with two decimals", () => {
@@ -157,4 +157,28 @@ it("shows loaded numbers without applying editing limits or percent noise", () =
   expect(parseAmount("80.5%", "%")).toBe(0.805);
   expect(parseAmount("57", "%")).toBe(0.57);
   expect(parseAmount("80%", "x")).toBeNull();
+});
+
+it("keeps fractional saves and rejects decimals that would silently round", () => {
+  expect(formatAmount(1.5)).toBe("1.5");
+  expect(parseAmount("10000000.0000000001")).toBeNull();
+  expect(parseAmount("1.00000000000000001")).toBeNull();
+  expect(parseAmount("1.00000000000000000")).toBe(1);
+  expect(parseAmount("0.001k")).toBe(1);
+});
+
+it("shortens percentages starting at ten thousand", () => {
+  expect(formatPercent(9999)).toBe("9999%");
+  expect(formatPercent(10000)).toBe("10k%");
+  expect(formatPercent(72_337_962)).toBe("72M%");
+});
+
+it.each([
+  ["$", 10_700_000, 10_500_000, "$10.7M", "$10.5M"],
+  ["$", 10_501_000, 10_500_000, "$10.501M", "$10.5M"],
+  ["$", 310.501, 310.5, "$310.501", "$310.50"],
+  ["%", 83.74, 83.75, "83.7%", "83.75%"],
+  ["%", 83.751, 83.75, "83.751%", "83.75%"],
+] as const)("shows the verdict for %s %s against %s", (unit, value, limit, result, target) => {
+  expect(formatComparison(unit, value, limit, value <= limit)).toMatchObject({ result, target });
 });

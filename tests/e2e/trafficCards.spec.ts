@@ -126,7 +126,7 @@ test("a five-digit percentage keeps priority over a million-scale rate at both s
     }
     await expect(card.getByTestId("canvas-card")).toHaveCSS("width", width + "px");
     const row = status(page, "frontend");
-    await expect(row).toHaveText(width === 188 ? "11574% 1.2M/s" : "11574%");
+    await expect(row).toHaveText("12k% 1.2M/s");
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await card.hover();
     await expect(page.getByRole("tooltip")).toContainText("Receives 1,157,407 requests per second at peak.");
@@ -220,7 +220,7 @@ test("invalid traffic stays in the field and never changes the saved load", asyn
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(name + ": " + range + ".");
     await expect(bar.getByRole("alert")).toHaveText(name + ": " + range + ".");
-    await expect(bar.getByRole("slider")).toBeHidden();
+    await expect(bar.getByRole("slider")).toBeVisible();
     await expect(status(page, "sql")).toContainText("417/s");
     expect(await saved()).toBe(before);
     await page.keyboard.press("Escape");
@@ -335,6 +335,8 @@ test("removing the cache misses only the fullness target", async ({ page }) => {
   await expect(bar).toContainText("SQL database breaks first, at 432,000 daily users.");
   await expect(bar).toContainText("2 single points of failure.");
   await expect(page.getByTestId("inspector")).toContainText("first, at about 432,000 daily users.");
+  await expect(bar.getByTestId("fullest").locator("..").getByRole("img", { name: "Fail" })).toBeVisible();
+  await expect(bar.getByTestId("total-cost").locator("..").getByRole("img", { name: "Pass" })).toBeVisible();
   await shot(page, "fail");
 });
 
@@ -461,4 +463,108 @@ test("the summary names the plan that runs out before peak capacity", async ({ p
   await open(page, { ...nineParts, nodes, edges, workload: { ...nineParts.workload, dau: 4320 } });
   await expect(status(page, "server")).toContainText("75%");
   await expect(page.getByTestId("inspector")).toContainText("Render Free runs out of server capacity first");
+});
+
+test("each invalid draft keeps its description until that value changes", async ({ page }) => {
+  await open(page, { ...budget, workload: { ...budget.workload, requestsPerUser: 1.5 } });
+  const requests = page.getByLabel("Requests each");
+  const users = page.getByRole("textbox", { name: "Daily users" });
+  await expect.soft(requests).toHaveValue("1.5");
+  await requests.fill("bad");
+  await users.fill("1.00000000000000001");
+  await users.blur();
+  await expect.soft(users).toHaveAccessibleDescription(/^Daily users:/);
+  await expect(requests).toHaveAccessibleDescription(/^Requests each:/);
+  await users.fill("bad");
+  await users.blur();
+  await expect(users).toHaveAccessibleDescription(/^Daily users:/);
+  await expect(requests).toHaveAccessibleDescription(/^Requests each:/);
+  await page.getByRole("slider").click();
+  await expect(users).toHaveValue("32,000");
+  await expect(users).not.toHaveAttribute("aria-invalid");
+  await expect(users).not.toHaveAttribute("aria-describedby");
+  await expect(requests).toHaveValue("bad");
+  await expect(requests).toHaveAccessibleDescription(/^Requests each:/);
+  await expect(page.getByRole("alert")).toHaveText(/^Requests each:/);
+});
+
+test("budget shows grouped dollars, cents and precise compact amounts", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], price: 1070, units: 10000 }], edges: [] });
+  const cost = page.getByLabel("Monthly cost, max");
+  for (const [raw, shown] of [["310.50", "$310.50"], ["1000", "$1,000"], ["10500000", "$10.5M"]]) {
+    await cost.fill(raw);
+    await cost.blur();
+    await expect.soft(cost).toHaveValue(shown);
+  }
+  await expect(page.getByTestId("total-cost")).toHaveText("$10.7M");
+  await expect(page.getByTestId("total-cost").locator("..").getByRole("img", { name: "Fail" })).toBeVisible();
+  await cost.focus();
+  await expect(cost).toHaveValue("$10500000");
+});
+
+test("large percentages keep the peak rate readable throughout the design", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], capacity: 1.6 }], edges: [],
+    workload: { ...budget.workload, requestsPerUser: 20000 } });
+  await expect(status(page, "frontend")).toHaveText("72M% 1.2M/s");
+  await expect(page.getByTestId("fullest")).toHaveText("72M%");
+  await expect(page.getByTestId("inspector")).toContainText("72M%");
+  await node(page, "frontend").hover();
+  await expect(page.getByRole("tooltip")).toContainText("72M%");
+  await node(page, "frontend").click();
+  await expect(page.getByTestId("node-summary")).toContainText("72M%");
+});
+
+test("ten thousand units fit on one line with exact accessible quantities", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], price: 95.01, units: 10000 }], edges: [] });
+  const row = page.getByTestId("node-cost");
+  await expect(row).toHaveText("$950,100 · 10k units");
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= 16)).toBe(true);
+  await expect(row).toHaveAttribute("title", /10,000 units/);
+  await expect(node(page, "frontend")).toHaveAccessibleName(/950,100 dollars a month, 10,?000 units/);
+});
+
+for (const [width, height, font] of [[1440, 900, 200], [720, 450, 100]]) {
+  test(`bar stays reachable at ${width} with ${font}% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, budget);
+    await page.evaluate(size => document.documentElement.style.fontSize = size + "%", font);
+    const bar = page.getByLabel("Simulation", { exact: true });
+    expect(await bar.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth > el.clientWidth &&
+      el.clientWidth <= innerWidth && getComputedStyle(el).overflowX === "auto")).toBe(true);
+    for (const item of [...await bar.getByRole("textbox").all(), bar.locator("[aria-live]")]) {
+      await item.scrollIntoViewIfNeeded();
+      await expect(item).toBeInViewport({ ratio: 0.99 });
+      expect(await item.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  });
+}
+
+for (const [capacity, average, peak, reason] of [
+  [5, "116%", "579%", "the queue keeps growing."],
+  [6, "96%", "482%", "the queue holds the jobs until the worker catches up."],
+] as const) {
+  test(`worker verdict uses the average of ${average}`, async ({ page }) => {
+    await open(page, { ...budget, nodes: budget.nodes.map(n => n.id === "worker" ? { ...n, capacity } : n) });
+    const result = page.getByTestId("fullest");
+    await expect(result).toHaveText(average);
+    await expect(result.locator("span")).toHaveAttribute("title", average + " on average");
+    await node(page, "worker").click();
+    await expect(page.getByTestId("inspector")).toContainText(
+      average + " on average, which decides pass or fail. " + peak + " at peak: " + reason);
+  });
+}
+
+test("a paid service in a circle has no result and fixed costs still count", async ({ page }) => {
+  await open(page, { ...budget, nodes: budget.nodes.map(n => n.id === "sql"
+    ? { ...n, price: undefined, service: "supabase", plan: "paid" } : n),
+    edges: [...budget.edges, { id: "loop", source: "cache", target: "server1" }] });
+  const breakdown = page.getByLabel("Where the total comes from");
+  await expect(breakdown).toContainText(/Supabase\s*No result/);
+  await expect(breakdown).not.toContainText("Supabase (free)");
+  await expect(page.getByTestId("summary-total")).toHaveText("$401.00");
+});
+
+test("a rounded breaking point is marked as approximate", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], capacity: 100 }], edges: [] });
+  await expect(page.getByLabel("Simulation", { exact: true })).toContainText("at about 86,000 daily users");
 });

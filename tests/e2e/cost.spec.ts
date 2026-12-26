@@ -277,13 +277,19 @@ for (const [width, height] of [
     await page.getByRole("button", { name: "Close" }).click();
     const bar = page.getByRole("contentinfo", { name: "Simulation" });
     const spans = await bar.evaluate((footer) => {
-      const rows = [...footer.querySelectorAll("[data-bar-row]")];
-      if (!rows.length) throw new Error("Missing bar rows");
-      return rows.map((row) => [...row.children].map((c) => c.getBoundingClientRect()).map((r) => [r.left, r.right]));
+      const items = footer.querySelectorAll("label span, input[type='text'], input:not([type]), p, [role=img], [data-testid], [aria-live] span:not([role])");
+      return [...items].map(item => {
+        const { left, right, top, bottom } = item.getBoundingClientRect();
+        return { left, right, top, bottom, name: item.getAttribute("aria-label") ?? item.textContent };
+      });
     });
-    for (const row of spans) {
-      for (let i = 1; i < row.length; i++) expect.soft(row[i][0], "bar items don't overlap").toBeGreaterThanOrEqual(row[i - 1][1]);
-      expect.soft(row[row.length - 1][1], "the bar ends inside the window").toBeLessThanOrEqual(width - 20);
+    expect(spans.length).toBeGreaterThan(14);
+    for (const [i, a] of spans.entries()) {
+      expect.soft(a.right, a.name ?? "").toBeLessThanOrEqual(width - 20);
+      for (const b of spans.slice(i + 1)) {
+        if (a.top >= b.bottom || b.top >= a.bottom) continue;
+        expect.soft(a.right <= b.left || b.right <= a.left, a.name + " overlaps " + b.name).toBe(true);
+      }
     }
     expect.soft(await textOutside(bar)).toEqual([]);
     for (const text of ["Requests each", "Monthly cost, max"]) {
@@ -385,7 +391,15 @@ for (const [name, project] of [["nine parts", nineParts], ["Study buddy", studyB
     await page.goto("/app");
     const panel = page.getByTestId("inspector");
     await expect(panel.locator("li")).toHaveCount(project.nodes.length);
-    const saved = await page.evaluate(() => localStorage.getItem("stackplanner:project"));
+    const writes = await page.evaluateHandle(() => {
+      let count = 0;
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "stackplanner:project") count++;
+        save.call(this, key, value);
+      };
+      return () => count;
+    });
     let sum = 0;
     for (const [i, part] of project.nodes.entries()) {
       const node = page.locator(`.react-flow__node[data-id="${part.id}"]`);
@@ -409,7 +423,7 @@ for (const [name, project] of [["nine parts", nineParts], ["Study buddy", studyB
     const total = sum.toLocaleString("en-US", { style: "currency", currency: "USD" });
     await expect(page.getByTestId("summary-total")).toHaveText(total);
     await expect(page.getByTestId("total-cost")).toHaveText(total.replace(/\.00$/, ""));
-    expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(saved);
+    expect(await writes.evaluate(count => count())).toBe(0);
   });
 }
 

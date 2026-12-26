@@ -152,7 +152,7 @@ test("the largest saved workload leaves room between text and gauge", async ({ p
   ];
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, workload, nodes: [...nodes, source], edges: nodes.map(n => feed(n.id)) });
   await page.goto("/app");
-  await expect(page.locator('[data-row="status"]').first()).toHaveText("3000000000%");
+  await expect(page.locator('[data-row="status"]').first()).toHaveText("3B% 57.9M/s");
   await expect(page.getByTestId("node-cost").last()).toHaveText("$54T");
   for (const row of await page.locator("[data-row]").all()) {
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth === 114)).toBe(true);
