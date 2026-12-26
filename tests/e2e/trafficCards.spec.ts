@@ -110,11 +110,7 @@ test("dragging among twenty connected parts has no task above 50 ms", async ({ p
   expect(await monitor.evaluate(stop => stop().filter(t => t > 50))).toEqual([]);
 });
 
-test("a five-digit percentage keeps priority over a million-scale rate at both sizes", async ({ page }) => {
-  await open(page, {
-    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 10000 }], edges: [],
-    workload: { ...nineParts.workload, requestsPerUser: 20000 },
-  });
+async function checkCardSizes(page: Page, expected: string, icon: boolean, peak?: string) {
   const card = node(page, "frontend");
   for (const width of [188, 156]) {
     if (width === 156) {
@@ -126,12 +122,46 @@ test("a five-digit percentage keeps priority over a million-scale rate at both s
     }
     await expect(card.getByTestId("canvas-card")).toHaveCSS("width", width + "px");
     const row = status(page, "frontend");
-    await expect(row).toHaveText("12k% 1.2M/s");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(row).toHaveText(expected);
+    await expect(row.locator("svg")).toHaveCount(icon ? 1 : 0);
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await card.hover();
-    await expect(page.getByRole("tooltip")).toContainText("Receives 1,157,407 requests per second at peak.");
+    if (peak) {
+      await card.hover();
+      await expect(page.getByRole("tooltip")).toContainText(peak);
+    }
   }
+}
+
+test("a five-digit percentage keeps priority over a million-scale rate at both sizes", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 10000 }], edges: [],
+    workload: { ...nineParts.workload, requestsPerUser: 20000 },
+  });
+  await checkCardSizes(page, "12k% 1.2M/s", true, "Receives 1,157,407 requests per second at peak.");
 });
+
+for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
+  ["12k% 1.2M/s", 1_000_000, 20000, 5, 10000, true],
+  ["7235% 578.7M/s", 10_000_000, 100000, 50, 7_999_000, true],
+  ["1158% 11.6K/s", 1_000_500, 200, 5, 1000, true],
+  ["100M% 578.7M/s", 10_000_000, 100000, 50, 579, true],
+  ["83% 578.7M/s", 10_000_000, 100000, 50, 700_000_000, true],
+  ["58% 578.7M/s", 10_000_000, 100000, 50, 1_000_000_000, false],
+] as const) {
+  test(`both card sizes show ${expected} with wider text`, async ({ page }) => {
+    await open(page, {
+      ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity }], edges: [],
+      workload: { ...nineParts.workload, dau, requestsPerUser, peakFactor },
+    });
+    // 0.04em per character adds at least 6% to these tabular labels.
+    await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.04em }' });
+    await checkCardSizes(page, expected, icon);
+  });
+}
 
 for (const mode of ["pointer", "keyboard"]) {
   test(`delete with the tooltip open by ${mode}`, async ({ page }) => {
