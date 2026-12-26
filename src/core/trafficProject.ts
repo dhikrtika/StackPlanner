@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Project, ProjectNode, Workload } from "@/shared/types";
 import { chargesByUse, computeNode, type Catalog, type NodeResult } from "./costEngine";
 import { projectV3 } from "./project";
-import { computeTraffic, hasOverflow, maximum, type Design } from "./trafficEngine";
+import { computeTraffic, exceeds, hasOverflow, maximum, type Design } from "./trafficEngine";
 
 const SECONDS_PER_DAY = 86_400;
 type Traffic = NonNullable<ReturnType<typeof computeTraffic>["result"]>;
@@ -81,7 +81,7 @@ function measure(speed: Flow, bill: NodeResult, cost: number) {
   const planLimit = bill.limitingMeter && { kind: "plan", meter: bill.limitingMeter } as const;
   const speedLimit = speed.capacity === null ? null : { kind: "speed", basis, capacity: speed.capacity } as const;
   const limit = usePlan ? planLimit : speedLimit;
-  const planFirst = speed.averageBreaksAt != null && speed.averageBreaksAt < (speed.breaksAt ?? Infinity);
+  const planFirst = speed.averageBreaksAt != null && (speed.breaksAt === null || exceeds(speed.breaksAt, speed.averageBreaksAt));
   const breaksAt = planFirst ? speed.averageBreaksAt! : speed.breaksAt;
   const breakLimit = breaksAt === null ? null : planFirst ? planLimit : speedLimit;
   return {
@@ -113,7 +113,7 @@ function combine(project: Project, catalog: Catalog, traffic: Traffic) {
     const result = flow && measure(flow, bill, cost.value);
     nodes[id] = result;
     const at = result?.breaksAt;
-    if (at != null && (!firstToBreak || at < firstToBreak.breaksAt)) firstToBreak = { id, breaksAt: at };
+    if (at != null && (!firstToBreak || exceeds(firstToBreak.breaksAt, at))) firstToBreak = { id, breaksAt: at };
   }
   const fullest = problems.some((p) => p.kind === "cycle") ? null
     : maximum(ids, targets.maxPercent ?? Infinity, (id) => nodes[id]!.judgedPercent);

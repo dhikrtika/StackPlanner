@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { rateWords, useTraffic, type CardTraffic } from "../traffic";
+import { capacityWords, rateWords, useTraffic, type CardTraffic } from "../traffic";
 import { formatPercent } from "@/core/format";
 import { breakingPoint, planLine } from "../cost";
 import { statusLabels } from "./parts";
@@ -13,7 +13,7 @@ function Details({ card }: { card: CardTraffic }) {
   if (!flow) return <div>No result. It is in or behind a circle of lines.</div>;
   if (message) return <div>No traffic. Draw a line to it.</div>;
   const { limit, percent, speed, breaksAt } = flow;
-  const resource = limit?.kind === "speed" ? rateWords(limit.capacity) : limit?.meter.runsOutOf;
+  const resource = limit?.kind === "speed" ? capacityWords(limit.capacity) : limit?.meter.runsOutOf;
   const usage = percent !== null ? `${statusLabels[status]}: ${formatPercent(percent)} of ${resource}`
     : service?.kind === "llm" ? "No limit, you pay per token" : "No limit";
   return (

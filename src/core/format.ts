@@ -81,7 +81,7 @@ function shortDollars(value: number) {
   return "$" + compactMoney.format(value).replace("K", "k");
 }
 
-function dollars(value: number) {
+export function dollars(value: number) {
   return Number.isInteger(value) ? "$" + formatCount(value)
     : value === Number(value.toFixed(2)) ? formatUSD(value) : "$" + formatAmount(value);
 }
@@ -99,6 +99,11 @@ export function formatComparison(unit: "$" | "%", value: number | null, limit: n
     const max = !short || limit === null || extra === 17 ? limit : money ? compact(limit) : Number(limit.toFixed(3 + extra));
     const target = !short || max === null ? exact : money ? shortDollars(max) : max + "%";
     if (value === null) return { target, result: "", title };
+    if (money && value > 0 && value < 0.01) {
+      return limit !== null && limit > 0 && limit < 0.01
+        ? { target: exact, result: dollars(value), title }
+        : { target, result: "<$0.01", title };
+    }
     const shown = extra === 17 ? value : shorten ? compact(value) : Number(value.toFixed((money ? 2 : 0) + extra));
     const result = money ? shorten ? shortDollars(shown) : dollars(shown)
       : extra ? shown + "%" : formatPercent(value);

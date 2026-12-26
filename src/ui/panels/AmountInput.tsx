@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { formatAmount, formatCount, parseAmount } from "@/core/format";
+import { dollars, formatAmount, formatCount, parseAmount } from "@/core/format";
 
 /** Show the latest refusal in the group's message row. Keep each draft's own description. */
 export function useAmountErrors() {
@@ -38,7 +38,7 @@ type Props = {
 export function AmountInput(props: Props) {
   const { value, min = 0, max, suffix = "", target, report, label, className } = props;
   const [focused, setFocused] = useState(false);
-  const exact = value === null ? "" : target === "$" ? "$" + value : target === "%" ? value + "%" : formatAmount(value, suffix);
+  const exact = value === null ? "" : target === "$" ? dollars(value) : target === "%" ? value + "%" : formatAmount(value, suffix);
   const shown = target && !focused ? props.shown : exact;
   const id = useId();
   const cancelled = useRef(false);

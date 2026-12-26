@@ -67,7 +67,7 @@ export function TargetResults() {
   const { headline, warning } = targetSummary(checks, result?.singlePoints.length ?? 0);
   const name = first && data && !cycle ? cardName(data, !!cards.get(first.id)?.configured) : "";
   const line = cycle ? "Some parts are in or behind a circle of lines."
-    : first ? `breaks first, ${breakingPoint(first.breaksAt, "at ")}.`
+    : first ? `breaks first, ${breakingPoint(first.breaksAt)}.`
     : result?.fullestId ? "No part reaches its limit." : "No part has a limit yet.";
   return (
     <div className="min-w-[27rem] max-[1024px]:sticky max-[1024px]:left-0 max-[1024px]:w-[calc(100vw-3rem)] border-t border-line pt-1 min-[1360px]:mt-0.5 min-[1360px]:self-start min-[1360px]:min-h-[4.75rem] min-[1360px]:border-t-0 min-[1360px]:border-l min-[1360px]:pt-0 min-[1360px]:pl-[23px] min-[1440px]:pr-[126px]">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { AmountInput, useAmountErrors } from "./AmountInput";
 import { TargetFields, TargetResults } from "./TargetResults";
 import { SLIDER_STEPS, dauToSlider, formatCount, formatShortCount, sliderToDau, stepDau } from "@/core/format";
@@ -52,6 +53,15 @@ const fields = [
 ] as const;
 
 export function SimulationBar() {
+  const bar = useRef<HTMLElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = bar.current!;
+    const observer = new ResizeObserver(() => setOverflow(el.scrollWidth > el.clientWidth));
+    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
   const workload = useCanvas(s => s.workload);
   const setWorkload = useCanvas(s => s.setWorkload);
   const { messages, report } = useAmountErrors();
@@ -60,7 +70,7 @@ export function SimulationBar() {
   const shown = peak > 0 && peak < 1 ? "<1" : peak >= 10_000 ? formatShortCount(peak) : exact;
 
   return (
-    <footer className="grid min-h-[11.5rem] shrink-0 grid-rows-[minmax(5.0625rem,auto)_1fr] overflow-x-auto min-[1360px]:min-h-[6.75rem] min-[1360px]:grid-cols-[minmax(54rem,max-content)_1fr] min-[1360px]:grid-rows-1 border-t border-line bg-surface px-6 pt-[0.8125rem] tabular-nums" aria-label="Simulation">
+    <footer ref={bar} tabIndex={overflow ? 0 : undefined} className="outline-offset-[-3px]! grid min-h-[11.5rem] shrink-0 grid-rows-[minmax(5.0625rem,auto)_1fr] overflow-x-auto min-[1360px]:min-h-[6.75rem] min-[1360px]:grid-cols-[minmax(54rem,max-content)_1fr] min-[1360px]:grid-rows-1 border-t border-line bg-surface px-6 pt-[0.8125rem] tabular-nums" aria-label="Simulation">
       <div className="flex w-max gap-5">
         <div className="w-[22.25rem] shrink-0">
           <div className="grid grid-cols-[6.625rem_5.75rem_3.625rem_4rem] gap-3">

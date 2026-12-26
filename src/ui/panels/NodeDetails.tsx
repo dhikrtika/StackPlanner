@@ -11,7 +11,7 @@ import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, Triangle
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 import { AmountInput, useAmountErrors } from "./AmountInput";
-import { rateWords, useTraffic, type CardTraffic } from "../traffic";
+import { capacityWords, rateWords, useTraffic, type CardTraffic } from "../traffic";
 import { cardName } from "../nodes/ShapeNode";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
 
@@ -253,7 +253,7 @@ export function NodeDetails({ node }: { node: FlowNode }) {
             {message ? <p className="text-body text-ink">{message === "No traffic" ? "No traffic. Draw a line to it." : "No result. It is in or behind a circle of lines."}</p> : <SummaryLine result={result} />}
             {!message && flow?.breaksAt != null && (
               <span className="tabular-nums text-xs text-muted">
-                Breaks {breakingPoint(flow.breaksAt, "at ~")}
+                Breaks {breakingPoint(flow.breaksAt)}
               </span>
             )}
           </div>
@@ -297,7 +297,7 @@ export function NodeDetails({ node }: { node: FlowNode }) {
       {kind === "llm" && <AiSettings />}
       {!message && flow && <>
         <Row label="At peak" value={flow.speed.capacity === null ? rateWords(flow.peak.total)
-          : `${flow.peak.total > 0 && flow.peak.total < 1 ? "<1" : formatCount(flow.peak.total)} of ${rateWords(flow.speed.capacity)}`} />
+          : `${flow.peak.total > 0 && flow.peak.total < 1 ? "<1" : formatCount(flow.peak.total)} of ${capacityWords(flow.speed.capacity)}`} />
         <Meters result={result} dau={dau} />
         <Formula result={result} />
       </>}

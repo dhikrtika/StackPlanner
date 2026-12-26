@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { CATALOG } from "@/core/catalog";
 import { findService, type Status } from "@/core/costEngine";
-import { formatCount } from "@/core/format";
+import { formatAmount, formatCount } from "@/core/format";
 import { computeTrafficProject } from "@/core/trafficProject";
 import type { Project } from "@/shared/types";
 import { flowToProject, type FlowProject } from "./flowMapping";
@@ -17,7 +17,11 @@ export function rateLabel(rate: number) {
 
 export function rateWords(rate: number) {
   if (rate > 0 && rate < 1) return "less than 1 request per second";
-  return `${formatCount(rate)} request${Math.round(rate) === 1 ? "" : "s"} per second`;
+  return capacityWords(Math.round(rate));
+}
+
+export function capacityWords(rate: number) {
+  return `${formatAmount(rate)} request${rate === 1 ? "" : "s"} per second`;
 }
 
 // React Flow also updates nodes on selection, measurement and every drag frame.

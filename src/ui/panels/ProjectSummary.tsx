@@ -3,7 +3,7 @@
 import { DAYS_PER_MONTH, formatQuantity } from "@/core/costEngine";
 import { formatCount, formatUSD } from "@/core/format";
 import { cardName } from "../nodes/ShapeNode";
-import { rateWords, useTraffic } from "../traffic";
+import { capacityWords, useTraffic } from "../traffic";
 import { breakingPoint, Cost, planLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
 import { CheckIcon, FlameIcon, InfoIcon } from "../icons";
@@ -68,7 +68,7 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
           <FlameIcon size={14} className="mt-0.5 shrink-0" />
           <span className="wrap-anywhere">
             {limit.kind === "plan" ? `${planLine(first.card, false, " ")} runs out of ${limit.meter.runsOutOf}`
-              : <><bdi>{first.label}</bdi> reaches its limit of {rateWords(limit.capacity)}</>} first,{" "}
+              : <><bdi>{first.label}</bdi> reaches its limit of {capacityWords(limit.capacity)}</>} first,{" "}
             <span className="tabular-nums">{breakingPoint(at)}.</span>
           </span>
         </p>
