@@ -1,20 +1,20 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { formatAmount, formatCount, formatShortCount, parseAmount } from "@/core/format";
+import { formatAmount, formatCount, parseAmount } from "@/core/format";
 
 /** Show the latest refusal in the group's message row. Keep each draft's own description. */
 export function useAmountErrors() {
   const [errors, setErrors] = useState<Record<string, string>>({});
-  function report(id: string, message?: string) {
+  const report = useCallback((id: string, message?: string) => {
     setErrors(previous => {
       const next = { ...previous };
       delete next[id];
       if (message) next[id] = message;
       return next;
     });
-  }
+  }, []);
   const entries = Object.entries(errors);
   const messages = entries.map(([id, message], index) => (
     <p key={id} id={id} role="alert" hidden={index !== entries.length - 1} className="col-span-full text-xs text-ink">
@@ -32,21 +32,28 @@ type Props = {
   className: string;
 } & (
   | { target?: never; suffix?: "" | "x" | "%"; value: number; onCommit: (value: number) => void }
-  | { target: "$" | "%"; suffix?: never; value: number | null; onCommit: (value: number | null) => void }
+  | { target: "$" | "%"; shown: string; suffix?: never; value: number | null; onCommit: (value: number | null) => void }
 );
 
 export function AmountInput(props: Props) {
   const { value, min = 0, max, suffix = "", target, report, label, className } = props;
   const [focused, setFocused] = useState(false);
   const exact = value === null ? "" : target === "$" ? "$" + value : target === "%" ? value + "%" : formatAmount(value, suffix);
-  const compact = target && value !== null && exact.length > 8;
-  const shown = compact && !focused ? target === "$" ? "$" + formatShortCount(value) : +value.toFixed(3) + "%" : exact;
+  const shown = target && !focused ? props.shown : exact;
   const id = useId();
   const cancelled = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const [previous, setPrevious] = useState(value);
+  if (value !== previous) {
+    setPrevious(value);
+    setDraft(null);
+    setInvalid(false);
+  }
+  useEffect(() => {
+    if (invalid) return () => report(id);
+  }, [invalid, id, report]);
   const reset = () => {
-    if (invalid) report(id);
     setInvalid(false);
     setDraft(null);
   };
@@ -64,7 +71,7 @@ export function AmountInput(props: Props) {
     }
     const raw = target === "$" ? draft.trim().replace(/^\$/, "") : target === "%" ? draft.trim().replace(/%$/, "") : draft;
     const parsed = parseAmount(raw, suffix);
-    const fraction = !suffix && !target && parsed !== null && !Number.isInteger(parsed);
+    const fraction = !suffix && !target && (parsed === null ? /^[\d,]*\.\d+$/.test(draft.trim()) : !Number.isInteger(parsed));
     if (parsed === null || parsed < min || parsed > max || fraction) {
       setInvalid(true);
       const range = target === "$" ? "Monthly cost: $0 to $1,000,000,000, or empty for no target."
@@ -90,7 +97,7 @@ export function AmountInput(props: Props) {
       aria-invalid={invalid || undefined}
       aria-describedby={invalid ? id : undefined}
       placeholder={target ? "None" : undefined}
-      title={compact ? exact : undefined}
+      title={target ? exact : undefined}
       inputMode={target || suffix ? "decimal" : "numeric"}
       value={draft ?? shown}
       onChange={e => setDraft(e.target.value)}

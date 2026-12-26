@@ -6,11 +6,11 @@ import { SLIDER_STEPS, dauToSlider, formatCount, formatShortCount, sliderToDau, 
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
 import { useCanvas } from "../storeContext";
 
-function DailyUsersSlider({ dau, onChange }: { dau: number; onChange: (dau: number) => void }) {
+function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (dau: number) => void; raised: boolean }) {
   const position = dauToSlider(dau, DAU_MIN, DAU_MAX);
   const fill = `calc(9px + ${position / SLIDER_STEPS} * (100% - 18px))`;
   return (
-    <div className="relative mt-[15px] h-1">
+    <div className={`relative h-1 ${raised ? "mt-2" : "mt-[0.9375rem]"}`}>
       <div className="absolute inset-0 rounded-xs bg-line" />
       <div className="absolute inset-y-0 rounded-xs bg-ink" style={{ width: fill }} />
       <svg aria-hidden width="18" height="18" className="absolute top-1/2 -translate-1/2 fill-surface stroke-ink" style={{ left: fill }}>
@@ -60,12 +60,12 @@ export function SimulationBar() {
   const shown = peak > 0 && peak < 1 ? "<1" : peak >= 10_000 ? formatShortCount(peak) : exact;
 
   return (
-    <footer className="grid h-[184px] shrink-0 grid-rows-[81px_1fr] min-[1360px]:h-[108px] min-[1360px]:grid-cols-[864px_1fr] min-[1360px]:grid-rows-1 border-t border-line bg-surface px-6 pt-[13px] tabular-nums" aria-label="Simulation">
-      <div data-bar-row className="flex gap-5">
-        <div className="w-[356px] shrink-0">
-          <div className="grid grid-cols-[106px_92px_58px_64px] gap-3">
+    <footer className="grid min-h-[11.5rem] shrink-0 grid-rows-[minmax(5.0625rem,auto)_1fr] overflow-x-auto min-[1360px]:min-h-[6.75rem] min-[1360px]:grid-cols-[minmax(54rem,max-content)_1fr] min-[1360px]:grid-rows-1 border-t border-line bg-surface px-6 pt-[0.8125rem] tabular-nums" aria-label="Simulation">
+      <div className="flex w-max gap-5">
+        <div className="w-[22.25rem] shrink-0">
+          <div className="grid grid-cols-[6.625rem_5.75rem_3.625rem_4rem] gap-3">
             {fields.map(([key, label, min, max, suffix]) => (
-              <label key={key} className="relative z-10 flex flex-col gap-[5px] text-xs font-medium text-muted">
+              <label key={key} className="relative z-10 flex flex-col gap-[0.3125rem] text-xs font-medium text-muted">
                 <span>{label}</span>
                 <AmountInput label={label} value={workload[key]} min={min} max={max} suffix={suffix}
                   report={report} onCommit={value => setWorkload({ [key]: value })}
@@ -73,14 +73,14 @@ export function SimulationBar() {
               </label>
             ))}
           </div>
-          {messages.length ? <div className="mt-2">{messages}</div> :
-            <DailyUsersSlider dau={workload.dau} onChange={dau => setWorkload({ dau })} />}
+          <DailyUsersSlider dau={workload.dau} onChange={dau => setWorkload({ dau })} raised={messages.length > 0} />
+          {messages.length > 0 && <div className="mt-[0.4375rem]">{messages}</div>}
         </div>
-        <div className="w-[104px] shrink-0 whitespace-nowrap">
+        <div className="w-[6.5rem] shrink-0 whitespace-nowrap">
           <p className="text-xs font-medium text-muted">At peak</p>
           <p className="mt-3 text-panel text-ink" title={peak >= 10_000 ? `${exact} req/s` : undefined}>{shown} req/s</p>
         </div>
-        <div className="mt-0.5 h-[76px] w-px bg-line" aria-hidden />
+        <div className="mt-0.5 h-[4.75rem] w-px bg-line" aria-hidden />
         <TargetFields />
       </div>
       <TargetResults />

@@ -265,6 +265,12 @@ export function NodeDetails({ node }: { node: FlowNode }) {
       )}
 
       <section className="flex flex-col gap-2 max-[1360px]:gap-1">
+        {flow?.percent != null && flow.judgedPercent != null && formatPercent(flow.percent) !== formatPercent(flow.judgedPercent) && (
+          <p className="tabular-nums text-xs text-ink">
+            {formatPercent(flow.judgedPercent)} on average, which decides pass or fail. {formatPercent(flow.percent)} at peak:{" "}
+            {flow.status === "over" ? "the queue keeps growing." : "the queue holds the jobs until the worker catches up."}
+          </p>
+        )}
         <SectionLabel>Service &amp; plan</SectionLabel>
         <div className="relative">
           <select

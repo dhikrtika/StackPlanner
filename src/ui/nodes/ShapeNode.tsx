@@ -3,7 +3,7 @@
 import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/react";
 import { useLayoutEffect, useRef } from "react";
 import type { Status } from "@/core/costEngine";
-import { formatCount, formatPercent, formatUSD } from "@/core/format";
+import { formatCount, formatPercent, formatShortCount, formatUSD } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import { cardSize } from "../cardZoom";
 import { rateLabel, rateWords, useTraffic, type CardTraffic } from "../traffic";
@@ -108,7 +108,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
               <TriangleIcon size={13} />{card.message}
             </p>
           ) : flow && (
-            <p data-row="status" className={`flex items-center gap-[5px] whitespace-nowrap ${statusText} tabular-nums ${card.status === "calm" ? "text-ink" : STATUS_STYLE[card.status].text}`}>
+            <p data-row="status" className={`flex items-center gap-[5px] overflow-hidden whitespace-nowrap ${statusText} tabular-nums ${card.status === "calm" ? "text-ink" : STATUS_STYLE[card.status].text}`}>
               {!card.idle && flow.percent !== null && (
                 <span className="flex shrink-0 items-center gap-[5px]">
                   {status === "warn" && <TriangleIcon size={13} />}
@@ -120,8 +120,9 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
             </p>
           )}
           {!small && card?.configured && cost && (
-            <p data-row="cost" data-testid="node-cost" className="text-xs tabular-nums text-muted">
-              <Cost amount={cost.value} card />{cost.units > 1 && ` · ${cost.units} units`}
+            <p data-row="cost" data-testid="node-cost" className="overflow-hidden whitespace-nowrap text-xs tabular-nums text-muted"
+              title={cost.units > 1 ? `${formatUSD(cost.value)} · ${formatCount(cost.units)} units` : undefined}>
+              <Cost amount={cost.units > 1 && cost.value >= 10_000 ? Math.round(cost.value) : cost.value} card />{cost.units > 1 && ` · ${cost.units >= 1000 ? formatShortCount(cost.units) : cost.units} units`}
             </p>
           )}
         </div>

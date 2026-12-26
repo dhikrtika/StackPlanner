@@ -64,12 +64,51 @@ function trim(n: number): string {
 
 /** Percent of a limit for display: 134.2 -> "134%", 0.4 -> "<1%". */
 export function formatPercent(percent: number): string {
+  if (Math.round(percent) >= 10_000) return formatShortCount(percent) + "%";
   if (percent > 0 && percent < 1) return "<1%";
   const rounded = Math.round(percent);
   const status = statusFor(percent);
   if (status === "over" && rounded === 100) return "101%";
   if (status === "calm" && rounded === 70) return "69%";
   return `${rounded}%`;
+}
+
+const compactMoney = new Intl.NumberFormat("en-US", {
+  notation: "compact", maximumSignificantDigits: 17, useGrouping: "always",
+});
+
+function shortDollars(value: number) {
+  return "$" + compactMoney.format(value).replace("K", "k");
+}
+
+function dollars(value: number) {
+  return Number.isInteger(value) ? "$" + formatCount(value)
+    : value === Number(value.toFixed(2)) ? formatUSD(value) : "$" + formatAmount(value);
+}
+
+/** Round the pair together, keeping the verdict true even when the field expands on focus. */
+export function formatComparison(unit: "$" | "%", value: number | null, limit: number | null, pass?: boolean) {
+  const money = unit === "$";
+  const exact = limit === null ? "" : money ? dollars(limit) : limit + "%";
+  const title = value === null ? undefined : money ? (Number.isInteger(value) ? formatUSD(value) : dollars(value)) : value + "%";
+  // In the 76px field a comma and decimal point together take about one digit.
+  const short = exact.length > (exact.includes(",") && exact.includes(".") ? 9 : 8);
+  const shorten = money && value !== null && (value >= 1_000_000 || formatCardCost(value).length > 9);
+  for (let extra = 0; extra <= 17; extra++) {
+    const compact = (n: number) => Number(n.toPrecision(3 + extra));
+    const max = !short || limit === null || extra === 17 ? limit : money ? compact(limit) : Number(limit.toFixed(3 + extra));
+    const target = !short || max === null ? exact : money ? shortDollars(max) : max + "%";
+    if (value === null) return { target, result: "", title };
+    const shown = extra === 17 ? value : shorten ? compact(value) : Number(value.toFixed((money ? 2 : 0) + extra));
+    const result = money ? shorten ? shortDollars(shown) : dollars(shown)
+      : extra ? shown + "%" : formatPercent(value);
+    const displayed = money || extra || Math.round(value) >= 10_000 || value < 1 ? shown : parseFloat(result);
+    if (pass === undefined || limit === null || max === null ||
+        ((displayed <= max) === pass && (displayed <= limit) === pass)) {
+      return { target, result, title };
+    }
+  }
+  return { target: exact, result: pass ? exact : ">" + exact, title };
 }
 
 /** The DAU slider is logarithmic: position 0..SLIDER_STEPS maps to min..max DAU. */
@@ -99,7 +138,7 @@ const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFracti
 
 export function formatAmount(value: number, suffix: Suffix = ""): string {
   if (suffix === "%") return percent.format(value);
-  return suffix === "x" ? `${value}x` : formatCount(value);
+  return suffix === "x" ? `${value}x` : value.toLocaleString("en-US", { maximumSignificantDigits: 17 });
 }
 
 /** Shift the decimal exponent before converting percentages and abbreviations to numbers. */
@@ -110,6 +149,9 @@ export function parseAmount(text: string, suffix: Suffix = ""): number | null {
   if (!match) return null;
   const scale = match[4] === "k" ? 3 : match[4] === "m" ? 6 : 0;
   const exponent = Number(match[3] ?? 0) + scale - (suffix === "%" ? 2 : 0);
-  const value = Number(match[1].replace(/[,_\s]/g, "") + (match[2] ?? "") + "e" + exponent);
-  return Number.isFinite(value) ? value : null;
+  const decimal = match[1].replace(/[,_\s]/g, "") + (match[2] ?? "");
+  const value = Number(decimal + "e" + exponent);
+  // Ignore decimal shifts and insignificant zeros, but never silently lose input digits.
+  const digits = (n: string) => n.split("e")[0].replace(".", "").replace(/^0+|0+$/g, "");
+  return Number.isFinite(value) && digits(decimal) === digits(String(value)) ? value : null;
 }

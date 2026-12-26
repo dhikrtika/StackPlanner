@@ -23,7 +23,9 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
   const configured = rows.filter(r => r.card.configured);
   const ai = configured.filter(r => r.node.data.kind === "llm");
   const infra = configured.filter(r => r.cost && r.node.data.kind !== "llm");
-  const free = configured.filter(r => !r.cost);
+  const unknown = (r: typeof rows[number]) => !r.card.flow && r.card.cost?.source === "plan";
+  const missing = configured.filter(r => !r.cost && unknown(r));
+  const free = configured.filter(r => !r.cost && !unknown(r));
   const sum = (group: typeof rows) => group.reduce((total, r) => total + r.cost, 0);
   const calls = ai.reduce((total, r) => total + (r.card.flow?.average.total ?? 0), 0) * 86_400 * DAYS_PER_MONTH;
   const first = rows.find(r => r.card.first);
@@ -121,6 +123,9 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
           )}
           {infra.length > 0 && (
             <Row label={<span className="block truncate">{infra.map((r) => r.name).join(" · ")}</span>} value={<Cost amount={sum(infra)} />} />
+          )}
+          {missing.length > 0 && (
+            <Row label={<span className="wrap-anywhere">{missing.map(r => r.name).join(" · ")}</span>} value="No result" />
           )}
           {free.length > 0 && (
             <Row

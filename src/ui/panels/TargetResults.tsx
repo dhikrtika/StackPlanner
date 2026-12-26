@@ -1,4 +1,4 @@
-import { formatCardCost, formatPercent, formatShortCount, formatUSD } from "@/core/format";
+import { formatComparison } from "@/core/format";
 import { targetSummary } from "@/core/targetSummary";
 import { breakingPoint } from "../cost";
 import { CheckIcon, OverIcon } from "../icons";
@@ -13,26 +13,6 @@ function Verdict({ pass, size }: { pass: boolean; size: number }) {
   return <span className="flex text-ink" role="img" aria-label={pass ? "Pass" : "Fail"}><Icon size={size} /></span>;
 }
 
-function percentText(value: number, target: number | null, missed: boolean) {
-  const shown = formatPercent(value);
-  if (missed && target !== null && parseFloat(shown) <= target) {
-    const precise = Number(value.toFixed(1));
-    if (precise > target) return precise + "%";
-    return ">" + Number(target.toFixed(3)) + "%";
-  }
-  return shown.length > 6 ? formatShortCount(value) + "%" : shown;
-}
-
-function costText(value: number, target: number | null, missed: boolean) {
-  const price = formatCardCost(value);
-  const shown = price.length > 9 ? "$" + formatShortCount(value) : price;
-  if (missed && target !== null) {
-    const limit = String(target).length > 7 ? "$" + formatShortCount(target) : formatCardCost(target);
-    if (shown === limit) return ">" + shown;
-  }
-  return shown;
-}
-
 export function TargetFields() {
   const { result, cards } = useTraffic();
   const targets = useCanvas(s => s.targets);
@@ -42,26 +22,27 @@ export function TargetFields() {
   const value = fullest?.flow?.judgedPercent;
   const cost = result?.totalCost ?? 0;
   const blocked = !result || result.problems.some(p => p.kind === "cycle");
+  const percent = formatComparison("%", value ?? null, targets.maxPercent, result?.targets.fullest?.pass);
+  const price = formatComparison("$", result && !result.uncertainCost ? cost : null, targets.maxCost, result?.targets.cost?.pass);
+  const average = value != null && value !== fullest?.flow?.percent;
   const fields = [
     { key: "maxPercent", label: "Fullest part, max", symbol: "%", min: 1, max: 1000, id: "fullest",
       check: result?.targets.fullest, color: STATUS_STYLE[fullest?.status ?? "none"].text,
-      title: value == null ? undefined : value + "%",
-      text: value == null ? (blocked ? "No result" : "No limit")
-        : percentText(value, targets.maxPercent, result?.targets.fullest?.pass === false) },
+      title: average ? percent.result + " on average" : percent.title, target: percent.target,
+      text: percent.result || (blocked ? "No result" : "No limit") },
     { key: "maxCost", label: "Monthly cost, max", symbol: "$", min: 0, max: 1_000_000_000, id: "total-cost",
       check: result?.targets.cost, color: "text-ink",
-      title: result && !result.uncertainCost ? formatUSD(cost) : undefined,
-      text: !result || result.uncertainCost ? "No result" : costText(cost, targets.maxCost, result.targets.cost?.pass === false) },
+      title: price.title, target: price.target, text: price.result || "No result" },
   ] as const;
   return (
-    <div className="ml-[3px] grid w-[340px] grid-cols-2 content-start gap-y-2">
+    <div className="ml-[0.1875rem] grid shrink-0 grid-cols-[repeat(2,minmax(10.625rem,max-content))] content-start gap-y-2">
       {fields.map(field => (
         <div key={field.key}>
           <p className="text-xs font-medium text-muted">{field.label}</p>
-          <div className="mt-[5px] flex items-center gap-[9px]">
+          <div className="mt-[0.3125rem] flex items-center gap-[0.5625rem]">
             <AmountInput label={field.label} value={targets[field.key]} min={field.min} max={field.max}
-              target={field.symbol} report={report} onCommit={next => setTargets({ [field.key]: next })}
-              className="h-9 w-[76px] rounded border border-control bg-surface px-1.5 text-field text-ink focus:border-ink" />
+              target={field.symbol} shown={field.target} report={report} onCommit={next => setTargets({ [field.key]: next })}
+              className="h-9 min-w-[4.75rem] field-sizing-content shrink-0 focus:w-[4.75rem] aria-invalid:w-[4.75rem] rounded border border-control bg-surface px-1.5 text-field text-ink focus:border-ink" />
             <div className="flex items-center gap-[5px] whitespace-nowrap text-xs font-medium">
               {field.check && <Verdict pass={field.check.pass} size={13} />}
               <span data-testid={field.id} className={field.color}><span title={field.title}>{field.text}</span></span>
@@ -89,7 +70,7 @@ export function TargetResults() {
     : first ? `breaks first, ${breakingPoint(first.breaksAt, "at ")}.`
     : result?.fullestId ? "No part reaches its limit." : "No part has a limit yet.";
   return (
-    <div className="min-w-0 border-t border-line pt-1 min-[1360px]:mt-0.5 min-[1360px]:h-[76px] min-[1360px]:border-t-0 min-[1360px]:border-l min-[1360px]:pt-0 min-[1360px]:pl-[23px] min-[1440px]:pr-[126px]">
+    <div className="min-w-[27rem] max-[1024px]:sticky max-[1024px]:left-0 max-[1024px]:w-[calc(100vw-3rem)] border-t border-line pt-1 min-[1360px]:mt-0.5 min-[1360px]:self-start min-[1360px]:min-h-[4.75rem] min-[1360px]:border-t-0 min-[1360px]:border-l min-[1360px]:pt-0 min-[1360px]:pl-[23px] min-[1440px]:pr-[126px]">
       <div aria-live="polite" aria-atomic="true">
         {!cards.size ? <p className="text-total">Add a part to see a result.</p> : <>
           <div className="flex items-center gap-2 text-total">
