@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { CATALOG } from "@/core/catalog";
 import { chargesByUse, computeProject, type NodeInput, type NodeResult, type ProjectResult } from "@/core/costEngine";
-import { formatCost, formatUSD } from "@/core/format";
+import { formatCardCost, formatCost, formatCount, formatUSD, roundAbout } from "@/core/format";
 import type { Workload } from "@/shared/types";
 import type { FlowNode } from "./flowMapping";
 import { useCanvas } from "./storeContext";
@@ -31,27 +31,33 @@ export function useCost(): ProjectResult {
 }
 
 /** A monthly cost. Very large ones are shortened, with the exact amount as a tooltip (also on read-only cards, which ignore the pointer). */
-export function Cost({ amount }: { amount: number }) {
-  const exact = formatUSD(amount);
-  const shown = formatCost(amount);
-  return shown === exact ? exact : <span title={exact} className="pointer-events-auto">{shown}</span>;
+export function Cost({ amount, card = false }: { amount: number; card?: boolean }) {
+  const shown = card ? formatCardCost(amount) : formatCost(amount);
+  return amount < 1_000_000 ? shown : <span title={formatUSD(amount)} className="pointer-events-auto">{shown}</span>;
 }
 
 /** Where a service stands on its plan, for the top of the side panel. */
 export function summaryLine({ status, plan, service }: NodeResult): string {
   if (status === "over") return plan === "free" ? "Over free tier" : "Over plan allowance";
   if (status === "warn") return "Close to the limit";
-  if (status === "calm") return plan === "free" ? "Inside free tier" : "Inside plan allowance";
+  if (service && plan === "free") return "Inside free tier";
+  if (status === "calm") return "Inside plan allowance";
   return service?.meters.some((m) => chargesByUse(m.paid)) ? "Pay for what you use" : "Flat monthly price";
 }
 
 /** "Supabase · Free", "Gemini 3.8 Flash · Paid", or "Supabase · needs Pro" when a free plan is over its limit. */
-export function planLine(result: NodeResult, overHint = false): string {
+export function planLine(result: NodeResult, overHint = false, separator = " · "): string {
   const service = result.service;
   if (!service) return "";
   if (result.plan === "free") {
-    if (overHint && result.status === "over") return `${service.name} · needs ${service.paidPlan.name}`;
-    return `${service.name} · ${service.freePlan ?? "Free"}`;
+    if (overHint && result.status === "over") return `${service.name}${separator}needs ${service.paidPlan.name}`;
+    return `${service.name}${separator}${service.freePlan ?? "Free"}`;
   }
-  return `${service.name} · ${service.paidPlan.name}`;
+  return `${service.name}${separator}${service.paidPlan.name}`;
+}
+
+export function breakingPoint(dau: number, text?: string): string {
+  const count = roundAbout(dau);
+  if (dau < 1) return "below 1 daily user";
+  return text ?? (count === 1 ? "at about 1 daily user" : `at about ${formatCount(count)} daily users`);
 }

@@ -16,14 +16,15 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   await page.goto("/app");
   await page.getByRole("button", { name: "Add Database" }).click();
 
-  // A new block is unconfigured until a service is picked; the button opens the inspector's picker.
+  // A new block is unconfigured until a service is picked; selecting it opens the inspector’s picker.
   await expect(card(page, "database")).toHaveAttribute("data-status", "unconfigured");
-  await card(page, "database").getByRole("button", { name: "Pick a service" }).click();
+  await card(page, "database").click();
   const service = page.getByRole("combobox", { name: "Service" });
-  await expect(service).toBeFocused();
+  await expect(service).toBeVisible();
   await service.selectOption("supabase");
 
-  await expect(card(page, "database")).toContainText("Supabase · Free");
+  await expect(service).toHaveValue("supabase");
+  await expect(page.getByRole("radio", { name: /Free/ })).toBeChecked();
   await expect(card(page, "database")).toHaveAttribute("data-status", "calm");
   await expect(total(page)).toHaveText("$0.00");
 
@@ -31,10 +32,15 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   await setDau(page, "5k");
   await expect(dauInput(page)).toHaveValue("5,000");
   await expect(card(page, "database")).toHaveAttribute("data-status", "over");
-  await expect(card(page, "database").getByTestId("bottleneck-badge")).toBeVisible();
+  await expect(page.getByTestId("node-summary")).toContainText("Breaks at ~4,200 DAU");
+  await page.setViewportSize({ width: 1100, height: 800 });
   await expect(page.getByTestId("bottleneck-banner")).toHaveText(
-    "Supabase Free runs out of database space first, at about 4,200 DAU",
+    "Database (Supabase Free) runs out of database space first, at about 4,200 DAU.",
   );
+  expect((await page.getByTestId("bottleneck-banner").boundingBox())!.height).toBeLessThan(40);
+  await expect.soft(page.getByTestId("bottleneck-banner").locator(".tabular-nums")).toHaveText("4,200 DAU.");
+  const over = await card(page, "database").locator('[data-row="status"] svg').innerHTML();
+  await expect(page.getByTestId("node-summary").locator("svg").first()).toHaveJSProperty("innerHTML", over);
   await expect(page.getByTestId("breaking-label")).toHaveText("4.2k");
   await expect(total(page)).toHaveText("$25.00");
   await expect(page.getByLabel("Where this number comes from")).toContainText(
@@ -47,7 +53,8 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
 
   // On Pro the 600 MB fits easily in the 8 GB included, so nothing is alarming any more.
   await page.getByRole("radio", { name: /Pro/ }).click();
-  await expect(card(page, "database")).toContainText("Supabase · Pro");
+  await expect(service).toHaveValue("supabase");
+  await expect(page.getByRole("radio", { name: /Pro/ })).toBeChecked();
   await expect(page.getByTestId("bottleneck-banner")).toBeHidden();
   await expect(total(page)).toHaveText("$25.00");
 
@@ -59,18 +66,18 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   // Everything survives a refresh.
   await page.reload();
   await expect(dauInput(page)).toHaveValue("5,000");
-  await expect(card(page, "database")).toContainText("Supabase · Pro");
+  await expect(page.getByTestId("inspector")).toContainText("Supabase · Pro");
 });
 
 test("the log slider and the assumptions drive the AI cost", async ({ page }) => {
   await page.goto("/app");
   await page.getByRole("button", { name: "Add LLM" }).click();
-  await card(page, "llm").getByRole("button", { name: "Pick a service" }).click();
+  await card(page, "llm").click();
   await page.getByRole("combobox", { name: "Service" }).selectOption("gemini-flash");
 
   // 1,000 DAU × 3 calls × 30 days = 90,000 calls: 72M tokens in × $1.50/M + 27M out × $7.50/M.
   await expect(total(page)).toHaveText("$310.50");
-  await expect(card(page, "llm")).toContainText("No free tier · pay per token");
+  await expect(page.getByTestId("inspector")).toContainText("no free tier, pay per token");
 
   // Halfway along the log slider is 10,000 DAU.
   await page.getByRole("slider", { name: /Daily active users/ }).fill("500");
@@ -127,7 +134,7 @@ for (const [width, height] of [
   });
 }
 
-test("labels, counts and the bottleneck badge stay readable", async ({ page }) => {
+test("labels, counts and the bottleneck strip stay readable", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app");
   await page.getByRole("button", { name: "Add LLM" }).click();
@@ -144,9 +151,10 @@ test("labels, counts and the bottleneck badge stay readable", async ({ page }) =
   await expect(page.getByTestId("summary-count")).toHaveText("5 services");
   await expect(card(page, "frontend")).toHaveAttribute("data-bottleneck", "true");
 
-  const badge = (await card(page, "frontend").getByTestId("bottleneck-badge").boundingBox())!;
-  const urlBar = (await card(page, "frontend").getByText("vercel.app").locator("..").boundingBox())!;
-  expect(badge.y + badge.height, "badge sits above the URL bar").toBeLessThanOrEqual(urlBar.y);
+  const strip = page.getByTestId("bottleneck-banner");
+  await expect(strip).toContainText("Web app (Vercel Hobby) runs out");
+  const bounds = (await strip.boundingBox())!;
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual((await card(page, "frontend").boundingBox())!.y);
 
   await expect(dauInput(page)).toHaveValue("1,000,000");
   const fitsInput = await dauInput(page).evaluate((el) => el.scrollWidth <= el.clientWidth);
@@ -309,7 +317,7 @@ test("a very large cost is shortened everywhere, with the exact amount in its ti
 
   // 1M DAU × 100,000 requests × 30 days × $0.60/M = $1.8M. The $20 credit offsets the Pro fee.
   await page.getByRole("button", { name: "Add Backend" }).click();
-  await card(page, "backend").getByRole("button", { name: "Pick a service" }).click();
+  await card(page, "backend").click();
   await page.getByRole("combobox", { name: "Service" }).selectOption("vercel-functions");
   await page.getByRole("radio", { name: /Pro/ }).click();
   await page.getByRole("button", { name: "Close" }).click();

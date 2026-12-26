@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dauToSlider, formatCost, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
+import { dauToSlider, formatCardCost, formatCost, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
 
 describe("formatUSD", () => {
   it("formats costs with two decimals", () => {
@@ -75,6 +75,8 @@ describe("DAU and percent formatting", () => {
 
   it("formats percents", () => {
     expect(formatPercent(134.2)).toBe("134%");
+    expect(formatPercent(69.9)).toBe("69%");
+    expect(formatPercent(100.4)).toBe("101%");
     expect(formatPercent(0.4)).toBe("<1%");
     expect(formatPercent(0)).toBe("0%");
   });
@@ -120,4 +122,13 @@ describe("typed amounts", () => {
   it.each(["", "abc", "-5", "5kk", "1.2.3", "k"])("rejects %j", (text) => {
     expect(parseAmount(text)).toBeNull();
   });
+});
+
+it.each([
+  [0, "$0"], [0.42, "$0.42"], [1, "$1"], [9.9, "$9.90"], [10, "$10"],
+  [7, "$7"], [9.994, "$9.99"], [9.996, "$10"], [20.18, "$20"], [2_235.60, "$2,236"],
+  [999_999.40, "$999,999"], [999_999.60, "$1M"], [1_000_000, "$1M"],
+  [19.51, "$20"], [2236.44, "$2,236"], [1_234_567, "$1.23M"],
+])("formats %s for the card", (amount, expected) => {
+  expect(formatCardCost(amount)).toBe(expected);
 });

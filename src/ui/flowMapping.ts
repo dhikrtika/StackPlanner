@@ -9,7 +9,7 @@ const look: Record<ComponentKind, NodeKind> = {
   serverless: "backend", worker: "backend", queue: "backend",
 };
 
-/** Cards use one of four looks but retain the precise saved kind and all settings. */
+/** The palette group filters services. The saved component kind determines the icon. */
 export type CardData = Omit<ProjectNode, "id" | "x" | "y" | "kind"> & { kind: NodeKind; componentKind: ComponentKind };
 export type FlowNode = Node<CardData, "card">;
 export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">>;

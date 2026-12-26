@@ -1,5 +1,4 @@
-import { ReactFlowProvider } from "@xyflow/react";
-import { createElement, Fragment } from "react";
+import { createElement } from "react";
 import { jsxDEV } from "react/jsx-dev-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -7,14 +6,9 @@ import { emptyProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import { Cost } from "@/ui/cost";
 import { SharedView } from "@/ui/SharedView";
-import { full, looks } from "../canvases";
+import { full, kinds, looks } from "../canvases";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-
-vi.mock("@xyflow/react", async (importOriginal) => {
-  const flow = await importOriginal<typeof import("@xyflow/react")>();
-  return { ...flow, ReactFlowProvider: vi.fn(flow.ReactFlowProvider) };
-});
 
 // Capture the button handler during server rendering, without loading a shared row.
 vi.mock("react/jsx-dev-runtime", { spy: true });
@@ -35,11 +29,10 @@ it("Duplicate & edit queues the shared name and targets", () => {
   }
 });
 
-it("renders all sixteen kinds as read-only cards with their familiar shapes", () => {
-  // Let React Flow initialize its own provider from the nodes without waiting for a browser mount.
-  vi.mocked(ReactFlowProvider).mockImplementationOnce(({ children }) => createElement(Fragment, null, children));
+it("renders all sixteen kinds as read-only cards with their own icons", () => {
   const html = renderToStaticMarkup(createElement(SharedView, { project: full }));
   expect(Array.from(html.matchAll(/data-kind="([^"]+)"/g), (m) => m[1])).toEqual(looks);
+  expect(Array.from(html.matchAll(/data-icon="([^"]+)"/g), (m) => m[1])).toEqual(kinds);
 });
 
 // The shared page needs a database, so the browser tests can't open it. React Flow's "light" class is what

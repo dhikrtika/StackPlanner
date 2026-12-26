@@ -5,14 +5,12 @@ import { formatQuantity, statusFor, type NodeResult, type ServiceDef } from "@/c
 import { formatCount, formatUSD, roundAbout } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import type { PlanChoice } from "@/shared/types";
-import { Cost, summaryLine } from "../cost";
+import { breakingPoint, Cost, summaryLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
-import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, XCircleIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, OverIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
-
-export const SERVICE_SELECT_ID = "service-select";
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -55,7 +53,7 @@ function SummaryLine({ result }: { result: NodeResult }) {
   const style = STATUS_STYLE[result.status];
   return (
     <span className="flex items-center gap-1.5 text-strong">
-      {result.status === "over" && <XCircleIcon className={style.text} size={13} />}
+      {result.status === "over" && <OverIcon className={style.text} size={13} />}
       {result.status === "warn" && <TriangleIcon className={style.text} size={13} />}
       {result.status === "calm" && <CheckIcon size={13} />}
       {summaryLine(result)}
@@ -219,7 +217,9 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
           <div className="flex flex-col gap-1">
             <SummaryLine result={result} />
             {result.breakingDau !== null && (
-              <span className="tabular-nums text-xs text-muted">Breaks at ~{formatCount(roundAbout(result.breakingDau))} DAU</span>
+              <span className="tabular-nums text-xs text-muted">
+                Breaks {breakingPoint(result.breakingDau, `at ~${formatCount(roundAbout(result.breakingDau))} DAU`)}
+              </span>
             )}
           </div>
           <div className="text-right">
@@ -233,7 +233,6 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
         <SectionLabel>Service &amp; plan</SectionLabel>
         <div className="relative">
           <select
-            id={SERVICE_SELECT_ID}
             aria-label="Service"
             value={service?.id ?? ""}
             onChange={(e) => setService(node.id, e.target.value === "" ? null : e.target.value)}

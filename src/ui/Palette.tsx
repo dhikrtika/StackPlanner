@@ -4,10 +4,10 @@ import type { DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS, NODE_KIND_META } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { KIND_ICONS } from "./icons";
-import { useCanvas } from "./storeContext";
+import { useAddNode } from "./useAddNode";
 
-export function Palette() {
-  const addNode = useCanvas((s) => s.addNode);
+export function Palette({ bannerBottom }: { bannerBottom: number }) {
+  const addNode = useAddNode(bannerBottom);
 
   const onDragStart = (event: DragEvent, kind: NodeKind) => {
     event.dataTransfer.setData(DRAG_MIME, kind);

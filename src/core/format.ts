@@ -1,3 +1,5 @@
+import { statusFor } from "./costEngine";
+
 const usd = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -26,6 +28,10 @@ const compactUsd = new Intl.NumberFormat("en-US", {
 export function formatCost(amount: number): string {
   const exact = formatUSD(amount);
   return amount >= 1_000_000 ? compactUsd.format(amount) : exact;
+}
+
+export function formatCardCost(amount: number): string {
+  return formatCost(amount >= 10 && amount < 1_000_000 ? Math.round(amount) : amount).replace(/\.00$/, "");
 }
 
 const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -57,7 +63,11 @@ function trim(n: number): string {
 /** Percent of a limit for display: 134.2 -> "134%", 0.4 -> "<1%". */
 export function formatPercent(percent: number): string {
   if (percent > 0 && percent < 1) return "<1%";
-  return `${Math.round(percent)}%`;
+  const rounded = Math.round(percent);
+  const status = statusFor(percent);
+  if (status === "over" && rounded === 100) return "101%";
+  if (status === "calm" && rounded === 70) return "69%";
+  return `${rounded}%`;
 }
 
 /** The DAU slider is logarithmic: position 0..SLIDER_STEPS maps to min..max DAU. */

@@ -3,6 +3,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { emptyProject, generateProjectId, kindForService, parseProject, serializeProject } from "@/core/project";
 import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
+import { GAP, NORMAL } from "./cardZoom";
 import { flowToProject, projectToFlow, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
@@ -68,18 +69,28 @@ function newElementId(prefix: string): string {
   return `${prefix}_${generateProjectId()}`;
 }
 
-/** Where a node added by clicking the palette goes: a loose diagonal so cards don't stack. */
-const GRID_COLUMNS = 3;
-const GRID_ROWS = 3;
-const GRID_STEP = { x: 240, y: 300 };
+/** Where a node added by clicking the palette goes: two columns per group. */
+const GRID_COLUMNS = 2;
+const GRID_ROWS = 4;
+const GRID_STEP = { x: 350, y: 166 };
 
-function nextClickPosition(count: number): XYPosition {
+function gridPosition(count: number): XYPosition {
   const slot = count % (GRID_COLUMNS * GRID_ROWS);
   const layer = Math.floor(count / (GRID_COLUMNS * GRID_ROWS));
   return {
-    x: 40 + (slot % GRID_COLUMNS) * GRID_STEP.x + layer * 30,
-    y: 60 + Math.floor(slot / GRID_COLUMNS) * GRID_STEP.y + layer * 30,
+    x: 40 + (slot % GRID_COLUMNS) * GRID_STEP.x + layer * GRID_COLUMNS * GRID_STEP.x,
+    y: 60 + Math.floor(slot / GRID_COLUMNS) * GRID_STEP.y,
   };
+}
+
+function nextClickPosition(nodes: FlowNode[]): XYPosition {
+  for (let index = 0; ; index++) {
+    const point = gridPosition(index);
+    const occupied = nodes.some(({ position }) =>
+      Math.abs(position.x - point.x) < NORMAL.width + GAP &&
+      Math.abs(position.y - point.y) < NORMAL.height + GAP);
+    if (!occupied) return point;
+  }
 }
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {
@@ -173,7 +184,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         const node: FlowNode = {
           id: newElementId("n"),
           type: "card",
-          position: position ?? nextClickPosition(nodes.length),
+          position: position ?? nextClickPosition(nodes),
           data: { kind, componentKind: kindForService(kind, null), label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
         set({ nodes: [...nodes, node] });

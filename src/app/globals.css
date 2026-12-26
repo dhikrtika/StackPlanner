@@ -74,6 +74,16 @@ body .react-flow .react-flow__edge.selectable:focus-visible {
   @apply rounded border border-control;
 }
 
+/* Transparent handles keep their hit areas and edge anchors. */
+.react-flow__node-card .react-flow__handle {
+  opacity: 0;
+}
+
+.react-flow__node-card:is(:hover, :focus-visible, .selected) .react-flow__handle.connectable,
+.react-flow:has(.react-flow__handle:is(.connectingfrom, .clickconnecting)) .react-flow__handle.connectable {
+  opacity: 1;
+}
+
 .react-flow .react-flow__controls-button {
   @apply border-line bg-surface text-ink hover:bg-tone;
 }
@@ -128,4 +138,13 @@ body .react-flow .react-flow__attribution a:focus-visible {
   border-radius: 9999px;
   background: var(--color-surface);
   border: 2px solid var(--color-ink);
+}
+
+body .react-flow .react-flow__node-card:focus-visible {
+  outline: none;
+}
+
+body .react-flow .react-flow__node-card:focus-visible > [data-kind] {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 4px;
 }

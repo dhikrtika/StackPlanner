@@ -262,15 +262,17 @@ describe("editing", () => {
     expect(store.getState().nodes.map((n) => !!n.selected)).toEqual([false, false]);
   });
 
-  it("places click-added nodes in a grid without overlap", () => {
+  it("places eight separated cards per grid and offsets the next grid by 700 horizontally", () => {
     const store = createCanvasStore(null);
     for (let i = 0; i < 9; i++) store.getState().addNode("database");
     const spots = store.getState().nodes.map((n) => n.position);
-    for (let i = 0; i < spots.length; i++)
-      for (let j = i + 1; j < spots.length; j++) {
-        const apart = Math.abs(spots[i].x - spots[j].x) >= 220 || Math.abs(spots[i].y - spots[j].y) >= 280;
-        expect(apart).toBe(true);
-      }
+    expect(spots).toEqual([
+      { x: 40, y: 60 }, { x: 390, y: 60 },
+      { x: 40, y: 226 }, { x: 390, y: 226 },
+      { x: 40, y: 392 }, { x: 390, y: 392 },
+      { x: 40, y: 558 }, { x: 390, y: 558 },
+      { x: 740, y: 60 },
+    ]);
   });
 
   it("gives click-added nodes distinct ids and positions", () => {
