@@ -585,6 +585,18 @@ for (const [width, height] of [[1440, 108], [1024, 184]]) {
   });
 }
 
+test("the result keeps its place while a narrow bar scrolls sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 450 });
+  await open(page, budget);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const result = bar.locator("[aria-live]").locator("..");
+  for (const left of [0, 9999]) {
+    await bar.evaluate((el, x) => { el.scrollLeft = x; }, left);
+    const box = (await result.boundingBox())!;
+    expect([box.x, box.x + box.width]).toEqual([24, 696]);
+  }
+});
+
 test("a refused decimal explains that whole numbers are needed", async ({ page }) => {
   await open(page, budget);
   const users = page.getByRole("textbox", { name: "Daily users" });
