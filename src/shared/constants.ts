@@ -47,9 +47,9 @@ export const DEFAULT_WORKLOAD = {
 
 /** The DAU slider's log range. */
 export const DAU_MIN = 100;
-export const DAU_MAX = 1_000_000;
+export const DAU_MAX = 10_000_000;
 
-/** Editing limits. Saved projects can have more DAU than the slider permits. */
+/** Editing limits for daily counts. */
 export const WORKLOAD_MAX = {
   dau: DAU_MAX,
   requestsPerUser: 100_000,

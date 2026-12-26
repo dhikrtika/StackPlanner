@@ -5,7 +5,7 @@ import {
   type BuiltInEdge, type EdgeProps, type ReactFlowProps,
 } from "@xyflow/react";
 import { useLayoutEffect, useMemo, useState } from "react";
-import { cardSize, fitCards, minimumZoom } from "./cardZoom";
+import { cardSize, CONTROLS_HEIGHT, fitCards, minimumZoom } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
 import { FitIcon } from "./icons";
 import { kindName } from "./nodes/KindIcon";
@@ -94,6 +94,14 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     [points, width, height, minZoom]);
   const fit = () => fitted && void setViewport(fitted);
 
+  // At minimum zoom the last row can extend into the controls on short canvases.
+  const atFit = useViewportStore(({ transform }) => fitted && transform[0] === fitted.x &&
+    transform[1] === fitted.y && transform[2] === fitted.zoom);
+  const bottom = fitted && atFit ? points.filter(p =>
+    fitted.y + p.y * zoom + cardSize(zoom).height > height - CONTROLS_HEIGHT) : [];
+  const controlsRight = fitted && bottom.some(p => fitted.x + p.x * zoom < 103) &&
+    bottom.every(p => fitted.x + p.x * zoom + cardSize(zoom).width < width - 103);
+
   const { cards: results } = useTraffic();
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
@@ -148,12 +156,14 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
       style={{ backgroundColor: "var(--color-canvas)" }}
     >
       {anchor && active && <CardTooltip anchor={anchor} kind={kindName(active.data.componentKind)} />}
-      <Controls showInteractive={false} showFitView={false} orientation="horizontal">
+      <Controls showInteractive={false} showFitView={false} orientation="horizontal"
+        position={controlsRight ? "bottom-right" : "bottom-left"}
+        style={controlsRight ? { marginBottom: 20 } : undefined}>
         <ControlButton className="react-flow__controls-fitview" title="Fit View" aria-label="Fit View" onClick={fit}>
           <FitIcon />
         </ControlButton>
       </Controls>
-      {Array.from(results.values()).some(n => n.configured) && <GaugeHint />}
+      {!controlsRight && Array.from(results.values()).some(n => n.configured) && <GaugeHint />}
     </ReactFlow>
   );
 }

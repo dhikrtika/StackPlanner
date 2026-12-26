@@ -10,7 +10,7 @@ import type { FlowNode } from "../flowMapping";
 import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, OverIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
-import { AmountInput } from "./AmountInput";
+import { AmountInput, useAmountErrors } from "./AmountInput";
 import { rateWords, useTraffic, type CardTraffic } from "../traffic";
 import { cardName } from "../nodes/ShapeNode";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
@@ -105,7 +105,7 @@ function Meters({ result, dau }: { result: CardTraffic; dau: number }) {
   if (capped.length === 0) return null;
   return (
     <section className="flex flex-col gap-2">
-      <SectionLabel right={`@ ${formatCount(dau)} DAU`}>
+      <SectionLabel right={`@ ${formatCount(dau)} daily users`}>
         {result.plan === "free" ? "Usage vs free tier" : "Usage vs plan"}
       </SectionLabel>
       {capped.map((m) => {
@@ -203,6 +203,7 @@ function Formula({ result }: { result: CardTraffic }) {
 }
 
 function AiSettings() {
+  const { report, messages } = useAmountErrors();
   const workload = useCanvas(s => s.workload);
   const setWorkload = useCanvas(s => s.setWorkload);
   const fields = [["aiCallsPerUser", "AI calls per user"], ["tokensIn", "Tokens in"], ["tokensOut", "Tokens out"]] as const;
@@ -211,11 +212,12 @@ function AiSettings() {
       {fields.map(([key, label]) => (
         <label key={key} className="flex flex-col gap-1 text-xs text-ink">
           <span>{label}</span>
-          <AmountInput label={label} value={workload[key]} max={WORKLOAD_MAX[key]}
+          <AmountInput report={report} label={label} value={workload[key]} max={WORKLOAD_MAX[key]}
             onCommit={value => setWorkload({ [key]: value })}
             className="h-9 w-full rounded border border-control bg-surface px-1.5 text-field tabular-nums focus:border-ink" />
         </label>
       ))}
+      {messages}
       <p className="col-span-3 text-xs text-muted">These numbers count for every AI part.</p>
     </section>
   );
@@ -250,7 +252,7 @@ export function NodeDetails({ node }: { node: FlowNode }) {
             {message ? <p className="text-body text-ink">{message === "No traffic" ? "No traffic. Draw a line to it." : "No result. It is in or behind a circle of lines."}</p> : <SummaryLine result={result} />}
             {!message && flow?.breaksAt != null && (
               <span className="tabular-nums text-xs text-muted">
-                Breaks {breakingPoint(flow.breaksAt, `at ~${formatCount(roundAbout(flow.breaksAt))} DAU`)}
+                Breaks {breakingPoint(flow.breaksAt, `at ~${formatCount(roundAbout(flow.breaksAt))} daily users`)}
               </span>
             )}
           </div>

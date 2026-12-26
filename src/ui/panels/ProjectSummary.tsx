@@ -48,7 +48,7 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
       <section className="flex items-center justify-between border-y border-line py-2">
         <div>
           <p className="text-xs text-muted">Total per month</p>
-          <p className="tabular-nums text-xs text-muted">at {formatCount(workload.dau)} DAU</p>
+          <p className="tabular-nums text-xs text-muted">at {formatCount(workload.dau)} daily users</p>
         </div>
         <p className="tabular-nums text-total text-ink" data-testid="summary-total">
           <Cost amount={total} />
@@ -66,7 +66,7 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
             {limit.kind === "plan" ? `${planLine(first.card, false, " ")} runs out of ${limit.meter.runsOutOf}`
               : <><bdi>{first.label}</bdi> reaches its limit of {rateWords(limit.capacity)}</>} first,{" "}
             {roundAbout(at) > 1 && "at about "}
-            <span className="tabular-nums">{roundAbout(at) > 1 ? `${formatCount(roundAbout(at))} DAU` : breakingPoint(at)}.</span>
+            <span className="tabular-nums">{roundAbout(at) > 1 ? `${formatCount(roundAbout(at))} daily users` : breakingPoint(at)}.</span>
           </span>
         </p>
       ) : (

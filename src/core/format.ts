@@ -1,3 +1,4 @@
+import { DAU_MAX, DAU_MIN } from "@/shared/constants";
 import { statusFor } from "./costEngine";
 
 const usd = new Intl.NumberFormat("en-US", {
@@ -48,9 +49,10 @@ export function formatCount(value: number): string {
   return grouped.format(value);
 }
 
-/** Short DAU label for ticks and badges: 3731 -> "3.7k", 100000 -> "100k", 1000000 -> "1M". */
-export function formatDauShort(value: number): string {
+/** Short count: 3731 -> "3.7k", 100000 -> "100k", 1000000 -> "1M". */
+export function formatShortCount(value: number): string {
   const v = roundAbout(value);
+  if (v >= 1_000_000_000) return `${trim(v / 1_000_000_000)}B`;
   if (v >= 1_000_000) return `${trim(v / 1_000_000)}M`;
   if (v >= 1_000) return `${trim(v / 1_000)}k`;
   return String(v);
@@ -84,15 +86,30 @@ export function sliderToDau(position: number, min: number, max: number): number 
   return Math.min(max, Math.max(min, roundAbout(raw)));
 }
 
-/**
- * Reads a number typed by the user: "5000", "5,000", "5k", "1.2M", "1e3".
- * Returns null for anything else or a negative number; the caller clamps to its range.
- */
-export function parseAmount(text: string): number | null {
-  const cleaned = text.trim().replace(/[,_\s]/g, "").toLowerCase();
-  const match = /^(\d+(?:\.\d+)?(?:e\d+)?)([km]?)$/.exec(cleaned);
+/** Moving down across a power of ten uses the smaller decade's spacing. */
+export function stepDau(value: number, direction: -1 | 1): number {
+  const decade = 10 ** Math.floor(Math.log10(Math.max(value, DAU_MIN)));
+  const step = direction < 0 && value === decade ? decade / 100 : decade / 10;
+  const next = direction > 0 ? Math.floor(value / step) + 1 : Math.ceil(value / step) - 1;
+  return Math.min(DAU_MAX, Math.max(DAU_MIN, next * step));
+}
+
+type Suffix = "" | "x" | "%";
+const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 20 });
+
+export function formatAmount(value: number, suffix: Suffix = ""): string {
+  if (suffix === "%") return percent.format(value);
+  return suffix === "x" ? `${value}x` : formatCount(value);
+}
+
+/** Shift the decimal exponent before converting percentages and abbreviations to numbers. */
+export function parseAmount(text: string, suffix: Suffix = ""): number | null {
+  const cleaned = text.trim().toLowerCase();
+  const number = suffix && cleaned.endsWith(suffix) ? cleaned.slice(0, -1).trim() : cleaned;
+  const match = /^(\d{1,3}(?:[,_\s]\d{3})+|\d+)(\.\d+)?(?:e(\d+))?([km]?)$/.exec(number);
   if (!match) return null;
-  const multiplier = match[2] === "k" ? 1_000 : match[2] === "m" ? 1_000_000 : 1;
-  const value = Number(match[1]) * multiplier;
+  const scale = match[4] === "k" ? 3 : match[4] === "m" ? 6 : 0;
+  const exponent = Number(match[3] ?? 0) + scale - (suffix === "%" ? 2 : 0);
+  const value = Number(match[1].replace(/[,_\s]/g, "") + (match[2] ?? "") + "e" + exponent);
   return Number.isFinite(value) ? value : null;
 }
