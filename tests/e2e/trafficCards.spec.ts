@@ -727,6 +727,111 @@ test("the gap after the first part scales with the text", async ({ page }) => {
   await expect(name).toHaveCSS("margin-right", "6px");
 });
 
+async function checkSliderRing(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const slider = bar.getByRole("slider");
+  const knob = slider.locator("..").locator("svg");
+  const reads = bar.getByRole("textbox", { name: "Reads" });
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveCSS("outline-style", "none");
+  await expect(knob).toHaveCSS("outline-style", "solid");
+  await expect(knob).toHaveCSS("outline-width", "2px");
+  const ring = await knob.evaluate(el => {
+    const style = getComputedStyle(el);
+    const extra = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return { left: left - extra, right: right + extra, top: top - extra, bottom: bottom + extra };
+  });
+  const box = (await bar.boundingBox())!;
+  const field = (await reads.boundingBox())!;
+  expect(ring.left).toBeGreaterThanOrEqual(Math.max(0, box.x));
+  expect(ring.right).toBeLessThanOrEqual(Math.min(width, box.x + box.width));
+  expect(ring.top).toBeGreaterThanOrEqual(Math.max(box.y, field.y + field.height));
+  expect(ring.bottom).toBeLessThanOrEqual(Math.min(height, box.y + box.height));
+  return ring;
+}
+
+for (const [width, height, font] of [[720, 450, 100], [1440, 900, 200]]) {
+  test(`scrolled bar keeps the keyboard slider in view at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, nineParts);
+    await page.evaluate(size => document.documentElement.style.fontSize = size + "%", font);
+    const bar = page.getByLabel("Simulation", { exact: true });
+    const scroll = () => bar.evaluate(el => el.scrollLeft);
+    const outside = () => page.locator(".react-flow__viewport").evaluate(el => [scrollX, scrollY, el.getAttribute("style")]);
+    await page.evaluate(() => document.fonts.ready);
+    const before = await outside();
+    for (const value of [null, "100", "31623", "10000000"]) {
+      if (value) await bar.getByLabel("Daily users", { exact: true }).fill(value);
+      await bar.getByLabel("Reads").focus();
+      await page.keyboard.press("Tab");
+      await checkSliderRing(page);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(bar.getByLabel("Monthly cost, max")).toBeFocused();
+      expect(await scroll()).toBeGreaterThan(0);
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
+      await checkSliderRing(page);
+      const start = await scroll();
+      await page.keyboard.press("Home");
+      const ring = await checkSliderRing(page);
+      expect(ring.left).toBeLessThan(1);
+      if (!value) await shot(page, `slider-home-${width}`);
+      const afterHome = await scroll();
+      expect(afterHome).toBeLessThanOrEqual(start);
+      for (const key of ["ArrowRight", "ArrowLeft", "End", "ArrowLeft", "ArrowRight"]) {
+        await page.keyboard.press(key);
+        await checkSliderRing(page);
+        expect(await scroll()).toBe(afterHome);
+      }
+      expect(await outside()).toEqual(before);
+    }
+    // Page keys move the native range without using the custom arrow steps.
+    for (const key of ["Tab", "Tab", "Shift+Tab", "Shift+Tab"]) await page.keyboard.press(key);
+    expect(await scroll()).toBeGreaterThan(20);
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press("PageDown");
+      await checkSliderRing(page);
+    }
+    await expect(bar.getByRole("slider")).toHaveValue("0");
+  });
+}
+
+test.describe("slider pointer input", () => {
+  test.use({ hasTouch: true, viewport: { width: 720, height: 450 } });
+
+  test("clicks, dragging, taps and typing preserve the scrolled bar", async ({ page }) => {
+    await open(page, nineParts);
+    const bar = page.getByLabel("Simulation", { exact: true });
+    const slider = bar.getByRole("slider");
+    const scroll = () => bar.evaluate(el => el.scrollLeft);
+    const track = (await slider.boundingBox())!;
+    const y = track.y + track.height / 2;
+    await page.mouse.move(200, y);
+    await page.mouse.wheel(70, 0);
+    await expect.poll(scroll).toBe(70);
+    await page.mouse.click(180, y);
+    expect(await scroll()).toBe(70);
+    const initial = await slider.inputValue();
+    await page.mouse.down();
+    await page.mouse.move(1, y, { steps: 10 });
+    expect(await slider.inputValue()).not.toBe(initial);
+    expect(await scroll()).toBe(70);
+    await page.mouse.up();
+    await page.touchscreen.tap(5, y);
+    expect(await scroll()).toBe(70);
+    const users = bar.getByLabel("Daily users", { exact: true });
+    await users.focus();
+    await bar.evaluate(el => el.scrollLeft = 30);
+    await users.fill("100");
+    await page.keyboard.press("Enter");
+    await expect(slider).toHaveValue("0");
+    expect(await scroll()).toBe(30);
+  });
+});
+
 for (const [width, height] of [[1440, 900], [1024, 768]]) for (const font of [100, 200]) {
   test(`slider focus follows the knob at ${width} with ${font}% text`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -736,41 +841,23 @@ for (const [width, height] of [[1440, 900], [1024, 768]]) for (const font of [10
     const slider = bar.getByRole("slider");
     const knob = slider.locator("..").locator("svg");
     const reads = bar.getByRole("textbox", { name: "Reads" });
-    const checkRing = async () => {
-      await expect(slider).toBeFocused();
-      await expect(slider).toHaveCSS("outline-style", "none");
-      await expect(knob).toHaveCSS("outline-style", "solid");
-      await expect(knob).toHaveCSS("outline-width", "2px");
-      const ring = await knob.evaluate(el => {
-        const style = getComputedStyle(el);
-        const extra = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
-        const { left, right, top, bottom } = el.getBoundingClientRect();
-        return { left: left - extra, right: right + extra, top: top - extra, bottom: bottom + extra };
-      });
-      const box = (await bar.boundingBox())!;
-      const field = (await reads.boundingBox())!;
-      expect(ring.left).toBeGreaterThanOrEqual(Math.max(0, box.x));
-      expect(ring.right).toBeLessThanOrEqual(Math.min(width, box.x + box.width));
-      expect(ring.top).toBeGreaterThanOrEqual(Math.max(box.y, field.y + field.height));
-      expect(ring.bottom).toBeLessThanOrEqual(Math.min(height, box.y + box.height));
-    };
     await reads.focus();
     await page.keyboard.press("Tab");
     for (const key of ["Home", "End"]) {
       await page.keyboard.press(key);
-      await checkRing();
+      await checkSliderRing(page);
       await shot(page, `slider-${width}-${font}-${key}`);
     }
     await bar.getByLabel("Daily users", { exact: true }).fill("31623");
     await reads.focus();
     await page.keyboard.press("Tab");
-    await checkRing();
+    await checkSliderRing(page);
     await shot(page, `slider-${width}-${font}-middle`);
     await page.emulateMedia({ forcedColors: "active" });
     await reads.fill("200%");
     await page.keyboard.press("Tab");
     await expect(bar.getByRole("alert")).toBeVisible();
-    await checkRing();
+    await checkSliderRing(page);
     expect(await knob.evaluate(el => getComputedStyle(el).outlineColor === getComputedStyle(el).stroke)).toBe(true);
   });
 }
