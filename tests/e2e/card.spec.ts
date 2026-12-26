@@ -62,7 +62,9 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await expect(outline).toHaveAttribute("stroke-width", "2.5");
     await expect(gauge).toHaveCSS("clip-path", "inset(2.5px 0px round 0px 1.5px 1.5px 0px)");
     await expect(outline).toHaveCSS("stroke", "rgb(22, 32, 28)");
-    await expect(page.getByTestId("inspector").getByText(shown + "%", { exact: true })).toBeVisible();
+    const percentages = page.getByTestId("inspector").getByText(shown + "%", { exact: true });
+    await expect(percentages).toHaveCount(usage === 0 ? 1 : 2);
+    for (const percentage of await percentages.all()) await expect(percentage).toBeVisible();
     expect(await card.boundingBox()).toEqual(box);
   }
 });

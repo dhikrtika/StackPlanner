@@ -342,7 +342,7 @@ test("fast drag follows the first 40 pixels before release", async ({ page }) =>
 
 test("fit uses the full canvas above the controls", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
-  const project = layout(8, 2, 200, 180);
+  const project = layout(8, 2, 240, 200);
   await open(page, JSON.stringify({
     ...project, workload: { ...defaults.workload, dau: 5000 },
     nodes: project.nodes.map(n => ({ ...n, kind: "sql", service: "supabase" })),
@@ -354,7 +354,7 @@ test("fit uses the full canvas above the controls", async ({ page }) => {
   const canvas = (await page.getByTestId("canvas").boundingBox())!;
   expect((await cards(page).first().boundingBox())!.y).toBeGreaterThanOrEqual(canvas.y);
   const last = (await cards(page).last().boundingBox())!;
-  expect(last.y + last.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+  expect(last.y + last.height).toBeCloseTo(canvas.y + canvas.height - 48);
 });
 
 for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {

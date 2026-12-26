@@ -316,7 +316,7 @@ test("million-dollar cards speak the full monthly cost", async ({ page }) => {
   await expect(page.locator('.react-flow__node:not([data-id="input"])')).toHaveAccessibleName(`${name}, LLM, no limit, 694 requests per second at peak, 3,110,400 dollars a month`);
 });
 
-test("token services explain usage and speak the rounded card price", async ({ page }) => {
+test("token services explain usage and speak the card price including cents", async ({ page }) => {
   const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node, source], edges: [feed("0")] });
   await page.goto("/app");

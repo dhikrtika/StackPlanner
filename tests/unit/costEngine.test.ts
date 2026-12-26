@@ -199,7 +199,7 @@ describe("Study buddy at 5,000 DAU", () => {
     expect(result.targets.fullest?.pass).toBe(false);
     expect(result.firstToBreak?.id).toBe("db");
     expect(result.firstToBreak?.breaksAt).toBeCloseTo(5_000 / 1.34, 6);
-    expect(Math.round(result.firstToBreak?.breaksAt! / 100) * 100).toBe(3_700);
+    expect(Math.round(result.firstToBreak!.breaksAt / 100) * 100).toBe(3_700);
   });
 });
 

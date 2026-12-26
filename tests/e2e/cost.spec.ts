@@ -331,7 +331,14 @@ test("a very large cost is shortened everywhere, with the exact amount in its ti
 
   // 1M DAU × 100,000 requests × 30 days × $0.60/M = $1.8M. The $20 credit offsets the Pro fee.
   await page.getByRole("button", { name: "Add Backend" }).click();
-  await card(page, "frontend").locator(".source").dragTo(card(page, "backend").locator(".target"));
+  // The existing edge covers the source handle. Supply its second line in the saved canvas.
+  await page.evaluate(() => {
+    const key = "stackplanner:project";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    saved.edges.push({ id: "backend", source: "input", target: saved.nodes.at(-1).id });
+    localStorage.setItem(key, JSON.stringify(saved));
+  });
+  await page.reload();
   await card(page, "backend").click();
   await page.getByRole("combobox", { name: "Service" }).selectOption("vercel-functions");
   await page.getByRole("radio", { name: /Pro/ }).click();
@@ -408,4 +415,18 @@ test("a routed AI call count and fixed unit prices explain the total", async ({ 
   const breakdown = page.getByLabel("Where the total comes from");
   await expect(breakdown).toContainText("AI: 6M calls");
   await expect(breakdown.getByText("$24.00")).toHaveCount(2);
+});
+
+test("the AI controls, routed formulas and source fit at 1100 × 800", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), studyBuddy(7200));
+  await page.goto("/app");
+  const panel = page.getByTestId("inspector");
+  await panel.getByRole("button", { name: /Flashcard AI/ }).click();
+  await expect(panel).toContainText("21,600 AI calls/day");
+  await expect.soft(panel).not.toContainText("simulation bar", { timeout: 300 });
+  expect(await panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await panel.getByRole("button", { name: "Close" }).click();
+  await panel.getByRole("button", { name: /Postgres/ }).click();
+  await expect(panel).toContainText("144,000 requests/day × 30 days × 0.0002 MB = 864 MB");
 });
