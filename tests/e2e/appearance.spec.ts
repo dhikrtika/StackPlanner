@@ -2,18 +2,21 @@ import { expect, test, type Locator } from "@playwright/test";
 import { CATALOG } from "../../src/core/catalog";
 import { DEFAULT_WORKLOAD, NODE_KIND_META } from "../../src/shared/constants";
 
+// Linux already renders the wider text that we simulate on other platforms.
+const summaryTextScale = process.platform === "linux" ? 1 : 1.04;
+
 const nodes = CATALOG.map(({ id, kind }, i) => ({
   id, kind, label: NODE_KIND_META[kind].label, x: i * 240, y: 50, service: id, plan: "paid",
 }));
 const { dau, requestsPerUser, aiCallsPerUser, tokensIn, tokensOut } = DEFAULT_WORKLOAD;
 const project = { version: 2, nodes, edges: [], workload: { dau, requestsPerUser, aiCallsPerUser, tokensIn, tokensOut } };
 
-async function clipped(labels: Locator) {
-  return labels.evaluateAll(elements => elements.filter(el => {
+async function tooTight(labels: Locator, minimumSpare = 0, textScale = 1) {
+  return labels.evaluateAll((elements, { minimumSpare, textScale }) => elements.filter(el => {
     const range = document.createRange();
     range.selectNodeContents(el);
-    return range.getBoundingClientRect().width > el.getBoundingClientRect().width;
-  }).map(el => el.textContent));
+    return el.getBoundingClientRect().width - range.getBoundingClientRect().width * textScale < minimumSpare;
+  }).map(el => el.textContent), { minimumSpare, textScale });
 }
 
 for (const [width, height] of [[1440, 900], [1100, 800]]) {
@@ -26,7 +29,7 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
     await page.evaluate(() => document.fonts.ready);
     const summary = rows.locator("span > span").filter({ hasText: / · / });
     await expect(summary).toHaveCount(nodes.length);
-    expect.soft(await clipped(summary)).toEqual([]);
+    expect.soft(await tooTight(summary, 6, summaryTextScale)).toEqual([]);
     for (const service of CATALOG) {
       const row = rows.filter({ hasText: service.name + " · " });
       await expect(row).toContainText(service.paidPlan.name);
@@ -39,14 +42,14 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
         await expect(choices.nth(selected)).toBeChecked();
         for (const forcedColors of ["none", "active"] as const) {
           await page.emulateMedia({ forcedColors });
-          expect.soft(await clipped(choices.locator("span")), `${service.name}, forced colors ${forcedColors}`).toEqual([]);
+          expect.soft(await tooTight(choices.locator("span")), `${service.name}, forced colors ${forcedColors}`).toEqual([]);
         }
       }
       await page.emulateMedia({ forcedColors: "none" });
       await page.getByRole("button", { name: "Close", exact: true }).click();
     }
     await expect(summary).toHaveCount(nodes.length);
-    expect.soft(await clipped(summary)).toEqual([]);
+    expect.soft(await tooTight(summary, 6, summaryTextScale)).toEqual([]);
   });
 }
 
