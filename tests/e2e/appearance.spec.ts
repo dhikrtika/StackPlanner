@@ -2,6 +2,9 @@ import { expect, test, type Locator } from "@playwright/test";
 import { CATALOG } from "../../src/core/catalog";
 import { DEFAULT_WORKLOAD, NODE_KIND_META } from "../../src/shared/constants";
 
+// Linux already renders the wider text that we simulate on other platforms.
+const summaryTextScale = process.platform === "linux" ? 1 : 1.04;
+
 const nodes = CATALOG.map(({ id, kind }, i) => ({
   id, kind, label: NODE_KIND_META[kind].label, x: i * 240, y: 50, service: id, plan: "paid",
 }));
@@ -26,7 +29,7 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
     await page.evaluate(() => document.fonts.ready);
     const summary = rows.locator("span > span").filter({ hasText: / · / });
     await expect(summary).toHaveCount(nodes.length);
-    expect.soft(await tooTight(summary, 6, 1.04)).toEqual([]);
+    expect.soft(await tooTight(summary, 6, summaryTextScale)).toEqual([]);
     for (const service of CATALOG) {
       const row = rows.filter({ hasText: service.name + " · " });
       await expect(row).toContainText(service.paidPlan.name);
@@ -46,7 +49,7 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
       await page.getByRole("button", { name: "Close", exact: true }).click();
     }
     await expect(summary).toHaveCount(nodes.length);
-    expect.soft(await tooTight(summary, 6, 1.04)).toEqual([]);
+    expect.soft(await tooTight(summary, 6, summaryTextScale)).toEqual([]);
   });
 }
 
