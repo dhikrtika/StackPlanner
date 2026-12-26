@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { emptyProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
+import { CardTooltip } from "@/ui/nodes/CardTooltip";
+import { TrafficContext, cardTraffic } from "@/ui/traffic";
 import { Cost } from "@/ui/cost";
 import { SharedView } from "@/ui/SharedView";
 import { full, kinds, looks } from "../canvases";
@@ -49,4 +51,10 @@ it("lets people hover a shortened cost on a read-only card to see the exact amou
     '<span title="$5,400,000,000,000.00" class="pointer-events-auto">$5.4T</span>',
   );
   expect(renderToStaticMarkup(createElement(Cost, { amount: 310.5 }))).toBe("$310.50");
+});
+
+it("renders nothing when the tooltip anchor outlives a deleted card", () => {
+  const anchor = { dataset: { id: "deleted" } } as HTMLElement;
+  const tip = createElement(CardTooltip, { anchor, kind: "SQL" });
+  expect(renderToStaticMarkup(createElement(TrafficContext.Provider, { value: cardTraffic(emptyProject()) }, tip))).toBe("");
 });

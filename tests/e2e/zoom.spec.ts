@@ -340,7 +340,7 @@ test("fast drag follows the first 40 pixels before release", async ({ page }) =>
   await page.mouse.up();
 });
 
-test("fit keeps cards below the bottleneck banner", async ({ page }) => {
+test("fit uses the full canvas above the controls", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   const project = layout(8, 2, 200, 180);
   await open(page, JSON.stringify({
@@ -348,12 +348,11 @@ test("fit keeps cards below the bottleneck banner", async ({ page }) => {
     nodes: project.nodes.map(n => ({ ...n, kind: "sql", service: "supabase" })),
   }));
   const banner = page.getByTestId("bottleneck-banner");
-  await expect(banner).toBeVisible();
+  await expect(banner).toHaveCount(0);
   await page.getByRole("button", { name: /fit view/i }).click();
   await expect.poll(() => scale(page)).toBeLessThan(1);
-  const strip = (await banner.boundingBox())!;
   const canvas = (await page.getByTestId("canvas").boundingBox())!;
-  expect((await cards(page).first().boundingBox())!.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+  expect((await cards(page).first().boundingBox())!.y).toBeGreaterThanOrEqual(canvas.y);
   const last = (await cards(page).last().boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(canvas.y + canvas.height);
 });
@@ -403,22 +402,21 @@ function supabase(points: number[][], label = "DB") {
 
 async function checkVisible(page: Page, fitHeight?: number) {
   const bounds = (await page.getByTestId("canvas").boundingBox())!;
-  const strip = (await page.getByTestId("bottleneck-banner").boundingBox())!;
   const controls = (await page.locator(".react-flow__controls").boundingBox())!;
   const bottom = bounds.y + bounds.height - 48;
-  const available = bottom - strip.y - strip.height;
+  const available = bottom - bounds.y;
   const overflow = Math.max(0, (fitHeight ?? 0) - available);
   const boxes = await (fitHeight ? cards(page) : cards(page).last()).evaluateAll(els =>
     els.flatMap(el => [el, ...el.querySelectorAll(".react-flow__handle")].map(part =>
       part.getBoundingClientRect().toJSON())));
   expect(boxes).toHaveLength(3 * (fitHeight ? await cards(page).count() : 1));
   if (fitHeight) {
-    expect(boxes[0].top).toBeCloseTo(strip.y + strip.height + Math.max(0, available - fitHeight) / 2);
+    expect(boxes[0].top).toBeCloseTo(bounds.y + Math.max(0, available - fitHeight) / 2);
   }
   for (const box of boxes) {
     expect(box.left).toBeGreaterThanOrEqual(bounds.x - 0.01);
     expect(box.right).toBeLessThanOrEqual(bounds.x + bounds.width + 0.01);
-    expect(box.top).toBeGreaterThanOrEqual(strip.y + strip.height - 0.01);
+    expect(box.top).toBeGreaterThanOrEqual(bounds.y - 0.01);
     expect(box.bottom).toBeLessThanOrEqual(Math.min(controls.y, bottom + overflow) + 0.01);
   }
   expect(controls.width).toBeGreaterThan(controls.height);
@@ -429,7 +427,7 @@ for (const [y, label] of [[490, "DB"], [506, "DB"], [487, "W".repeat(30)]] as co
   test(`fit reserves the bottom row with the last card at ${y}`, async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     await open(page, supabase([[0, 0], [196, 0], [340, 200], [0, y]], label));
-    await expect(page.getByTestId("bottleneck-banner")).toBeVisible();
+    await expect(page.getByTestId("bottleneck-banner")).toHaveCount(0);
     const before = await saved(page);
     await page.getByRole("button", { name: /fit view/i }).click();
     await checkVisible(page, y + 77);
@@ -480,7 +478,7 @@ for (const drop of [false, true]) {
 test("twenty clicks from a distant view keep each new card and both dots clear", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await open(page, supabase([[4000, 4000]]));
-  await expect(page.getByTestId("bottleneck-banner")).toBeVisible();
+  await expect(page.getByTestId("bottleneck-banner")).toHaveCount(0);
   await zoom(page, 0.56);
   const bounds = (await page.getByTestId("canvas").boundingBox())!;
   const add = page.getByRole("button", { name: "Add Database" });

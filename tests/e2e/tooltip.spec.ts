@@ -140,8 +140,8 @@ for (const view of ["builder", "shared"]) {
       await expect(nodes).toHaveCount(2);
       await expect(first).not.toHaveClass(/selected|draggable/);
     } else {
-      const strip = page.getByTestId("bottleneck-banner");
-      await expect(strip).toHaveText(`${Array.from(name).slice(0, 30).join("")}… (Supabase Free) runs out of database space first, at about 4,200 DAU.`);
+      const strip = page.getByTestId("inspector");
+      await expect(strip).toContainText(`Supabase Free runs out of database space first, at about 4,200 DAU.`);
       expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await first.hover();
       await first.click();
@@ -267,7 +267,7 @@ for (const [requestsPerUser, count] of [[100000, "below 1 daily user"], [80000, 
     await page.getByTestId("canvas-card").first().hover();
     const point = requestsPerUser === 100000 ? count : "at " + count;
     await expect.soft(page.getByRole("tooltip").locator("div").last()).toHaveText("Runs out first, " + point);
-    await expect(page.getByTestId("bottleneck-banner")).toContainText(count + ".");
+    await expect(page.getByTestId("inspector")).toContainText(count + ".");
     if (requestsPerUser === 100000) {
       await expect.soft(page.getByTestId("inspector")).toContainText("below 1 daily user");
       await page.getByTestId("canvas-card").first().click();
@@ -321,8 +321,8 @@ test("token services explain usage and speak the rounded card price", async ({ p
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node, source], edges: [feed("0")] });
   await page.goto("/app");
   await page.getByTestId("canvas-card").first().hover();
-  await expect(page.getByTestId("node-cost")).toHaveText("$1,553");
-  await expect(page.locator('.react-flow__node:not([data-id="input"])')).toHaveAccessibleName(`${name}, LLM, no limit, less than 1 request per second at peak, 1,553 dollars a month`);
+  await expect(page.getByTestId("node-cost")).toHaveText("$1,552.50");
+  await expect(page.locator('.react-flow__node:not([data-id="input"])')).toHaveAccessibleName(`${name}, LLM, no limit, less than 1 request per second at peak, 1,552.50 dollars a month`);
   await expect(page.getByTestId("total-cost")).toHaveText("$1,552.50");
   await expect(page.getByRole("tooltip").locator("div")).toHaveText([name, "LLM · Gemini 3.8 Flash, Paid", "No limit, you pay per token", "Receives less than 1 request per second at peak."]);
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/token.png" });

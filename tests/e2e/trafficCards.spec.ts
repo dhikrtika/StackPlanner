@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { nineParts } from "../canvases";
+import { nineParts as example } from "../canvases";
+import { projectV3 } from "../../src/core/project";
+import { flowToProject, projectToFlow } from "../../src/ui/flowMapping";
+
+const nineParts = flowToProject(projectToFlow(projectV3.parse(example)));
 
 test.use({ viewport: { width: 1440, height: 900 } });
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -39,6 +43,10 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
   await expect(sql.getByTestId("node-cost")).toHaveText("$120");
   await sql.hover();
   await expect(page.getByRole("tooltip")).toContainText("No traffic. Draw a line to it.");
+  await expect(page.getByTestId("inspector")).toContainText("No traffic");
+  await sql.click();
+  await expect(page.getByTestId("inspector")).toContainText("No traffic. Draw a line to it.");
+  await expect(page.getByLabel("Service", { exact: true })).toBeVisible();
 });
 
 test("a cycle leaves the downstream gauge empty", async ({ page }) => {
@@ -51,6 +59,9 @@ test("a cycle leaves the downstream gauge empty", async ({ page }) => {
   }
   await node(page, "sql").hover();
   await expect(page.getByRole("tooltip")).toContainText("No result. It is in or behind a circle of lines.");
+  await expect(page.getByTestId("inspector")).toContainText("No result");
+  await node(page, "sql").click();
+  await expect(page.getByTestId("inspector")).toContainText("No result. It is in or behind a circle of lines.");
 });
 
 test("a queued worker shows peak fill with the average color", async ({ page }) => {
@@ -119,4 +130,47 @@ test("a five-digit percentage keeps priority over a million-scale rate at both s
     await card.hover();
     await expect(page.getByRole("tooltip")).toContainText("Receives 1,157,407 requests per second at peak.");
   }
+});
+
+for (const mode of ["pointer", "keyboard"]) {
+  test(`delete with the tooltip open by ${mode}`, async ({ page }) => {
+    const errors: Error[] = [];
+    page.on("pageerror", error => errors.push(error));
+    await open(page, nineParts);
+    const sql = node(page, "sql");
+    if (mode === "pointer") await sql.click();
+    else {
+      await sql.focus();
+      await page.keyboard.press("Enter");
+    }
+    await expect(page.getByRole("tooltip")).toBeVisible();
+    await page.keyboard.press("Delete");
+    await expect(sql).toHaveCount(0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(page.getByTestId("canvas-card")).toHaveCount(8);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("Escape discards a valid draft in both simulation fields", async ({ page }) => {
+  await open(page, nineParts);
+  for (const name of ["Daily active users", "req/user/day"]) {
+    const field = page.getByRole("textbox", { name });
+    const before = await field.inputValue();
+    await field.fill("700");
+    await field.press("Escape");
+    await expect.soft(field).toHaveValue(before, { timeout: 500 });
+  }
+});
+
+test("the summary and details explain the first speed limit and fixed prices", async ({ page }) => {
+  await open(page, nineParts);
+  const panel = page.getByTestId("inspector");
+  await expect(panel).toContainText("SQL database reaches its limit of 500 requests per second first, at about 1,200,000 DAU.");
+  await expect(page.getByTestId("summary-count")).toHaveText("9 services");
+  await expect(page.getByLabel("Where the total comes from")).toContainText("$496.00");
+  await expect(page.getByTestId("total-cost")).toHaveText("$496.00");
+  await panel.getByRole("button", { name: /SQL database.*Custom/ }).click();
+  await expect(panel).toContainText("417 of 500 requests per second");
+  await expect(panel).toContainText("Breaks at ~1,200,000 DAU");
 });

@@ -89,9 +89,9 @@ it("reuses a deleted card's slot", () => {
   expect(store.getState().nodes[1].position).toEqual(first.position);
 });
 
-it("centers Fit between the strip and the bottom row with twelve pixel side margins", () => {
-  expect(fitCards([{ x: 20, y: 30 }, { x: 332, y: 130 }], 524, 425, 0.56, 40))
-    .toEqual({ x: -8, y: 90, zoom: 1 });
+it("centers Fit above the bottom row with twelve pixel side margins", () => {
+  expect(fitCards([{ x: 20, y: 30 }, { x: 332, y: 130 }], 524, 425, 0.56))
+    .toEqual({ x: -8, y: 70, zoom: 1 });
 });
 
 it.each([
@@ -100,14 +100,13 @@ it.each([
   [[origin, { x: 0, y: 166 }], 184, 640],
   [[origin, { x: 350, y: 0 }], 640, 68],
 ] as const)("fits small cards and dots for %j in %i × %i free pixels", (points, width, height) => {
-  const banner = 40;
-  const { x, y, zoom } = fitCards([...points], width, height + 48 + banner, 0.56, banner)!;
+  const { x, y, zoom } = fitCards([...points], width, height + 48, 0.56)!;
   expect(cardSize(zoom)).toMatchObject({ width: 156, height: 64 });
   for (const point of points) {
     expect(x + point.x * zoom - 3.5).toBeGreaterThanOrEqual(0);
     expect(x + point.x * zoom + 156 + 3.5).toBeLessThanOrEqual(width);
-    expect(y + point.y * zoom).toBeGreaterThanOrEqual(banner);
-    expect(y + point.y * zoom + 64).toBeLessThanOrEqual(banner + height);
+    expect(y + point.y * zoom).toBeGreaterThanOrEqual(0);
+    expect(y + point.y * zoom + 64).toBeLessThanOrEqual(height);
   }
 });
 
@@ -117,9 +116,9 @@ it("uses the zoom floor when even a small card cannot fit and keeps normal cards
   expect(fitCards([origin], 212, 125, 0.56)).toEqual({ x: 12, y: 0, zoom: 1 });
 });
 
-it.each([0, 40])("starts an oversized layout at the top below %i pixels", banner => {
-  expect(fitCards([origin, { x: 0, y: 1000 }], 500, 400, 0.56, banner))
-    .toEqual({ x: 172, y: banner, zoom: 0.56 });
+it("starts an oversized layout at the top", () => {
+  expect(fitCards([origin, { x: 0, y: 1000 }], 500, 400, 0.56))
+    .toEqual({ x: 172, y: 0, zoom: 0.56 });
 });
 
 it("protects gaps below eight pixels and touching edges, skipping only real overlaps", () => {

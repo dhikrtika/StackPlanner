@@ -178,7 +178,7 @@ test("selection preserves gauge colors, divider and ink for OK usage", async ({ 
 });
 
 for (const label of ["", "   ", "\u202eMain"]) {
-  test(`strip and card isolate or replace label ${JSON.stringify(label)}`, async ({ page }) => {
+  test(`summary and card isolate or replace label ${JSON.stringify(label)}`, async ({ page }) => {
     const nodes = [{ id: "a", x: 50, y: 100, label, plan: "free", kind: "sql", service: "supabase" }];
     const workload = { ...defaults.workload, dau: 5000 };
     await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [...nodes, source], edges: nodes.map(n => feed(n.id)), workload });
@@ -186,7 +186,7 @@ for (const label of ["", "   ", "\u202eMain"]) {
     const node = page.locator('.react-flow__node[data-id="a"]');
     await expect(node.locator('[data-row="name"]')).toHaveText(label.trim() || "SQL");
     await expect(node).toHaveAccessibleName((label.trim() ? label + ", " : "") + "SQL, over limit, 120 percent full, 6 requests per second at peak, 25 dollars a month");
-    await expect(page.getByTestId("bottleneck-banner").locator("bdi")).toHaveText(label.trim() || "SQL");
+    await expect(page.getByTestId("inspector").locator("li bdi").first()).toHaveText(label.trim() || "SQL");
     await node.hover();
     await expect(page.getByRole("tooltip").locator("div").first()).toHaveText("SQL · Supabase, Free");
     if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/name-" + label.length + ".png" });

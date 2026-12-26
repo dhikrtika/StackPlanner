@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { source, feed, full } from "../canvases";
+import { source, feed, full, nineParts } from "../canvases";
 import { CATALOG } from "../../src/core/catalog";
 import { WORKLOAD_MAX } from "../../src/shared/constants";
 
@@ -36,17 +36,17 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   await expect(card(page, "database")).toHaveAttribute("data-status", "over");
   await expect(page.getByTestId("node-summary")).toContainText("Breaks at ~4,200 DAU");
   await page.setViewportSize({ width: 1100, height: 800 });
-  await expect(page.getByTestId("bottleneck-banner")).toHaveText(
-    "Database (Supabase Free) runs out of database space first, at about 4,200 DAU.",
-  );
-  expect((await page.getByTestId("bottleneck-banner").boundingBox())!.height).toBeLessThan(40);
-  await expect.soft(page.getByTestId("bottleneck-banner").locator(".tabular-nums")).toHaveText("4,200 DAU.");
+  await expect(page.getByTestId("bottleneck-banner")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByTestId("inspector")).toContainText("Supabase Free runs out of database space first, at about 4,200 DAU.");
+  await expect(page.getByTestId("inspector").locator(".tabular-nums").filter({ hasText: "4,200 DAU" })).toBeVisible();
+  await card(page, "database").click();
   const over = await card(page, "database").locator('[data-row="status"] svg').innerHTML();
   await expect(page.getByTestId("node-summary").locator("svg").first()).toHaveJSProperty("innerHTML", over);
   await expect(page.getByTestId("breaking-label")).toHaveText("4.2k");
   await expect(total(page)).toHaveText("$25.00");
   await expect(page.getByLabel("Where this number comes from")).toContainText(
-    "5,000 DAU × 20 requests × 30 days × 0.0002 MB = 600 MB",
+    "100,000 requests/day × 30 days × 0.0002 MB = 600 MB",
   );
   await expect(page.getByRole("link", { name: /supabase\.com\/pricing/ })).toHaveAttribute(
     "href",
@@ -74,7 +74,16 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
 test("the log slider and the assumptions drive the AI cost", async ({ page }) => {
   await page.goto("/app");
   await page.getByRole("button", { name: "Add LLM" }).click();
+  await page.getByRole("button", { name: "Add Frontend" }).click();
+  await card(page, "frontend").locator(".source").dragTo(card(page, "llm").locator(".target"));
+  await expect(page.getByLabel("AI calls per user")).toHaveCount(0);
   await card(page, "llm").click();
+  const panel = page.getByTestId("inspector");
+  await expect(panel).toContainText("These numbers count for every AI part.");
+  const tokens = panel.getByLabel("Tokens out");
+  await tokens.fill("567");
+  await tokens.press("Escape");
+  await expect(tokens).toHaveValue("300");
   await page.getByRole("combobox", { name: "Service" }).selectOption("gemini-flash");
 
   // 1,000 DAU × 3 calls × 30 days = 90,000 calls: 72M tokens in × $1.50/M + 27M out × $7.50/M.
@@ -86,14 +95,14 @@ test("the log slider and the assumptions drive the AI cost", async ({ page }) =>
   await expect(dauInput(page)).toHaveValue("10,000");
   await expect(total(page)).toHaveText("$3,105.00");
 
-  await page.getByRole("textbox", { name: "AI calls/user" }).fill("1");
-  await page.getByRole("textbox", { name: "AI calls/user" }).press("Enter");
+  await page.getByRole("textbox", { name: "AI calls per user" }).fill("1");
+  await page.getByRole("textbox", { name: "AI calls per user" }).press("Enter");
   await expect(total(page)).toHaveText("$1,035.00");
 
   // Junk input is ignored and the last good value stays.
-  await page.getByRole("textbox", { name: "tokens in" }).fill("lots");
-  await page.getByRole("textbox", { name: "tokens in" }).press("Enter");
-  await expect(page.getByRole("textbox", { name: "tokens in" })).toHaveValue("800");
+  await page.getByRole("textbox", { name: "Tokens in" }).fill("lots");
+  await page.getByRole("textbox", { name: "Tokens in" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Tokens in" })).toHaveValue("800");
 });
 
 const studyBuddy = (dau: number) => ({
@@ -136,7 +145,7 @@ for (const [width, height] of [
   });
 }
 
-test("labels, counts and the bottleneck strip stay readable", async ({ page }) => {
+test("labels, counts and the bottleneck sentence stay readable", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app");
   await page.getByRole("button", { name: "Add LLM" }).click();
@@ -153,10 +162,10 @@ test("labels, counts and the bottleneck strip stay readable", async ({ page }) =
   await expect(page.getByTestId("summary-count")).toHaveText("5 services");
   await expect(card(page, "frontend")).toHaveAttribute("data-bottleneck", "true");
 
-  const strip = page.getByTestId("bottleneck-banner");
-  await expect(strip).toContainText("Web app (Vercel Hobby) runs out");
+  const strip = page.getByTestId("inspector");
+  await expect(strip).toContainText("Vercel Hobby runs out");
   const bounds = (await strip.boundingBox())!;
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual((await card(page, "frontend").boundingBox())!.y);
+  expect(bounds.x).toBeGreaterThanOrEqual((await card(page, "frontend").boundingBox())!.x + (await card(page, "frontend").boundingBox())!.width);
 
   await expect(dauInput(page)).toHaveValue("1,000,000");
   const fitsInput = await dauInput(page).evaluate((el) => el.scrollWidth <= el.clientWidth);
@@ -247,21 +256,24 @@ for (const [width, height] of [
     await expect(page.getByTestId("canvas-card")).toHaveCount(CATALOG.length);
     await page.screenshot({ path: `test-results/largest-${width}.png` });
 
-    // Bottom bar: whole numbers in the boxes, one row, nothing touching or leaving the window.
+    await page.getByTestId("inspector").getByRole("button", { name: /Gemini/ }).first().click();
+    // Simulation and AI fields: whole numbers in the boxes, one row, nothing touching or leaving the window.
     for (const [name, value] of [
       ["req/user/day", "100,000"],
-      ["AI calls/user", "10,000"],
-      ["tokens in", "2,000,000"],
-      ["tokens out", "2,000,000"],
+      ["AI calls per user", "10,000"],
+      ["Tokens in", "2,000,000"],
+      ["Tokens out", "2,000,000"],
     ]) {
       const box = page.getByRole("textbox", { name });
+      expect.soft((await page.getByText(name, { exact: true }).boundingBox())!.height).toBeLessThan(20);
       await expect(box).toHaveValue(value);
       const { scroll, client } = await box.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
       expect.soft(scroll, `${name} shows ${value} in full`).toBeLessThanOrEqual(client);
     }
+    await page.getByRole("button", { name: "Close" }).click();
     const bar = page.getByRole("contentinfo", { name: "Simulation" });
     const spans = await bar.evaluate((footer) => {
-      const rows = [footer, footer.querySelector("div:has(> label + label)")!];
+      const rows = [footer];
       return rows.map((row) => [...row.children].map((c) => c.getBoundingClientRect()).map((r) => [r.left, r.right]));
     });
     for (const row of spans) {
@@ -269,7 +281,7 @@ for (const [width, height] of [
       expect.soft(row[row.length - 1][1], "the bar ends inside the window").toBeLessThanOrEqual(width - 20);
     }
     expect.soft(await textOutside(bar)).toEqual([]);
-    for (const text of ["req/user/day", "AI calls/user", "tokens in", "tokens out", "Total per month"]) {
+    for (const text of ["req/user/day", "Total per month"]) {
       expect.soft((await bar.getByText(text, { exact: true }).boundingBox())!.height, `${text} is one line`).toBeLessThan(20);
     }
     expect.soft((await total(page).boundingBox())!.height, "the total is one line").toBeLessThan(40);
@@ -319,6 +331,7 @@ test("a very large cost is shortened everywhere, with the exact amount in its ti
 
   // 1M DAU × 100,000 requests × 30 days × $0.60/M = $1.8M. The $20 credit offsets the Pro fee.
   await page.getByRole("button", { name: "Add Backend" }).click();
+  await card(page, "frontend").locator(".source").dragTo(card(page, "backend").locator(".target"));
   await card(page, "backend").click();
   await page.getByRole("combobox", { name: "Service" }).selectOption("vercel-functions");
   await page.getByRole("radio", { name: /Pro/ }).click();
@@ -350,4 +363,49 @@ test("a flat monthly plan isn't called pay for what you use", async ({ page }) =
   await page.locator('.react-flow__node[data-id="api"]').click({ position: { x: 100, y: 50 } });
   await page.getByRole("radio", { name: /Paid/ }).click();
   await expect(page.getByTestId("node-summary")).toContainText("Pay for what you use");
+});
+
+for (const [name, project] of [["nine parts", nineParts], ["Study buddy", studyBuddy(5000)]] as const) {
+  test(`card, spoken name, summary and details agree for ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.evaluate(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+    await page.goto("/app");
+    const panel = page.getByTestId("inspector");
+    await expect(panel.locator("li")).toHaveCount(project.nodes.length);
+    const saved = await page.evaluate(() => localStorage.getItem("stackplanner:project"));
+    let sum = 0;
+    for (const [i, part] of project.nodes.entries()) {
+      const node = page.locator(`.react-flow__node[data-id="${part.id}"]`);
+      const price = (await node.getByTestId("node-cost").innerText()).split(" ")[0];
+      const percent = (await node.locator('[data-row="status"]').innerText()).match(/[\d<]+%/)?.[0];
+      const spoken = await node.getAttribute("aria-label");
+      expect(spoken).toContain(price.slice(1) + " dollars a month");
+      if (percent) expect(spoken).toContain(percent.replace("%", " percent full").replace("<", "less than "));
+      const row = panel.locator("li").nth(i);
+      const exact = price.includes(".") ? price : price + ".00";
+      sum += Number(price.slice(1).replaceAll(",", ""));
+      await expect(row).toContainText(exact);
+      await expect(row).toContainText(percent ?? "cost only");
+      await row.getByRole("button").click();
+      const details = page.getByTestId("node-summary");
+      await expect(details).toContainText(exact);
+      if (percent) await expect(details).toContainText(percent);
+      else await expect(details).not.toContainText("%");
+      await panel.getByRole("button", { name: "Close" }).click();
+    }
+    const total = sum.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    for (const id of ["total-cost", "summary-total"]) await expect(page.getByTestId(id)).toHaveText(total);
+    expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(saved);
+  });
+}
+
+test("a routed AI call count and fixed unit prices explain the total", async ({ page }) => {
+  const ai = { ...source, id: "ai", kind: "llm", service: "gemini-flash", price: 8, units: 3, x: 0 };
+  const project = { ...nineParts, nodes: [source, ai], edges: [{ ...feed("ai"), calls: 0.01 }] };
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
+  await page.goto("/app");
+  const breakdown = page.getByLabel("Where the total comes from");
+  await expect(breakdown).toContainText("AI: 6M calls");
+  await expect(breakdown.getByText("$24.00")).toHaveCount(2);
 });

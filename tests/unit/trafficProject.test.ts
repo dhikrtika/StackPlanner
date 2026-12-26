@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { CATALOG } from "@/core/catalog";
-import { computeProject } from "@/core/costEngine";
 import { emptyProject, kindForService } from "@/core/project";
 import { computeTrafficProject } from "@/core/trafficProject";
 import type { Project, ProjectEdge, ProjectNode, Workload } from "@/shared/types";
@@ -76,14 +75,127 @@ it("compares peak speed and monthly plan use, pricing the free overage even when
   expect(fast.cost).toBe(25);
 });
 
-it("matches computeProject for every service, both plans and five loads", () => {
+// Frozen before removing the original calculator. Each row holds status, cost, percent and breaking DAU.
+const baseline: Record<string, [string, number, number | null, number | null]> = {
+  "vercel free 0": ["calm", 0, 0, 6666.666666666667],
+  "vercel free 123": ["calm", 0, 1.8449999999999998, 6666.666666666667],
+  "vercel free 7200": ["over", 20, 107.99999999999999, 6666.666666666667],
+  "vercel free 43200": ["over", 20, 648, 6666.666666666667],
+  "vercel free 1000000": ["over", 20, 14999.999999999996, 6666.666666666667],
+  "vercel paid 0": ["none", 20, null, null],
+  "vercel paid 123": ["none", 20, null, null],
+  "vercel paid 7200": ["none", 20, null, null],
+  "vercel paid 43200": ["none", 20, null, null],
+  "vercel paid 1000000": ["none", 20, null, null],
+  "cloudflare-pages free 0": ["none", 0, null, null],
+  "cloudflare-pages free 123": ["none", 0, null, null],
+  "cloudflare-pages free 7200": ["none", 0, null, null],
+  "cloudflare-pages free 43200": ["none", 0, null, null],
+  "cloudflare-pages free 1000000": ["none", 0, null, null],
+  "cloudflare-pages paid 0": ["none", 5, null, null],
+  "cloudflare-pages paid 123": ["none", 5, null, null],
+  "cloudflare-pages paid 7200": ["none", 5, null, null],
+  "cloudflare-pages paid 43200": ["none", 5, null, null],
+  "cloudflare-pages paid 1000000": ["none", 5, null, null],
+  "render free 0": ["calm", 0, 0, 8640],
+  "render free 123": ["calm", 0, 1.4236111111111112, 8640],
+  "render free 7200": ["warn", 0, 83.33333333333334, 8640],
+  "render free 43200": ["over", 7, 500, 8640],
+  "render free 1000000": ["over", 168, 11574.074074074075, 8640],
+  "render paid 0": ["none", 7, null, null],
+  "render paid 123": ["none", 7, null, null],
+  "render paid 7200": ["none", 7, null, null],
+  "render paid 43200": ["none", 7, null, null],
+  "render paid 1000000": ["none", 168, null, null],
+  "vercel-functions free 0": ["calm", 0, 0, 1666.6666666666667],
+  "vercel-functions free 123": ["calm", 0, 7.380000000000001, 1666.6666666666667],
+  "vercel-functions free 7200": ["over", 20, 432, 1666.6666666666667],
+  "vercel-functions free 43200": ["over", 20, 2592, 1666.6666666666667],
+  "vercel-functions free 1000000": ["over", 360, 60000, 1666.6666666666667],
+  "vercel-functions paid 0": ["none", 20, null, null],
+  "vercel-functions paid 123": ["none", 20, null, null],
+  "vercel-functions paid 7200": ["none", 20, null, null],
+  "vercel-functions paid 43200": ["none", 20, null, null],
+  "vercel-functions paid 1000000": ["none", 360, null, null],
+  "supabase free 0": ["calm", 0, 0, 4166.666666666666],
+  "supabase free 123": ["calm", 0, 2.9520000000000004, 4166.666666666666],
+  "supabase free 7200": ["over", 25, 172.8, 4166.666666666666],
+  "supabase free 43200": ["over", 25, 1036.8, 4166.666666666666],
+  "supabase free 1000000": ["over", 70.5, 24000, 4166.666666666666],
+  "supabase paid 0": ["calm", 25, 0, 66666.66666666666],
+  "supabase paid 123": ["calm", 25, 0.18450000000000003, 66666.66666666666],
+  "supabase paid 7200": ["calm", 25, 10.8, 66666.66666666666],
+  "supabase paid 43200": ["calm", 25, 64.8, 66666.66666666666],
+  "supabase paid 1000000": ["over", 70.5, 1500, 66666.66666666666],
+  "neon free 0": ["calm", 0, 0, 8333.333333333332],
+  "neon free 123": ["calm", 0, 1.4760000000000002, 8333.333333333332],
+  "neon free 7200": ["warn", 0, 86.4, 8333.333333333332],
+  "neon free 43200": ["over", 39.974399999999996, 518.4, 8333.333333333332],
+  "neon free 1000000": ["over", 925.3333333333334, 12000, 8333.333333333332],
+  "neon paid 0": ["none", 0, null, null],
+  "neon paid 123": ["none", 0.11381600000000001, null, null],
+  "neon paid 7200": ["none", 6.6624, null, null],
+  "neon paid 43200": ["none", 39.974399999999996, null, null],
+  "neon paid 1000000": ["none", 925.3333333333334, null, null],
+  "upstash-redis free 0": ["calm", 0, 0, 8333.333333333334],
+  "upstash-redis free 123": ["calm", 0, 1.476, 8333.333333333334],
+  "upstash-redis free 7200": ["warn", 0, 86.4, 8333.333333333334],
+  "upstash-redis free 43200": ["over", 5.184000000000001, 518.4, 8333.333333333334],
+  "upstash-redis free 1000000": ["over", 120, 12000, 8333.333333333334],
+  "upstash-redis paid 0": ["none", 0, null, null],
+  "upstash-redis paid 123": ["none", 0.014760000000000002, null, null],
+  "upstash-redis paid 7200": ["none", 0.8640000000000001, null, null],
+  "upstash-redis paid 43200": ["none", 5.184000000000001, null, null],
+  "upstash-redis paid 1000000": ["none", 120, null, null],
+  "gemini-flash free 0": ["none", 0, null, null],
+  "gemini-flash free 123": ["none", 38.191500000000005, null, null],
+  "gemini-flash free 7200": ["none", 2235.6, null, null],
+  "gemini-flash free 43200": ["none", 13413.6, null, null],
+  "gemini-flash free 1000000": ["none", 310500, null, null],
+  "gemini-flash paid 0": ["none", 0, null, null],
+  "gemini-flash paid 123": ["none", 38.191500000000005, null, null],
+  "gemini-flash paid 7200": ["none", 2235.6, null, null],
+  "gemini-flash paid 43200": ["none", 13413.6, null, null],
+  "gemini-flash paid 1000000": ["none", 310500, null, null],
+  "gemini-flash-lite free 0": ["none", 0, null, null],
+  "gemini-flash-lite free 123": ["none", 10.9593, null, null],
+  "gemini-flash-lite free 7200": ["none", 641.52, null, null],
+  "gemini-flash-lite free 43200": ["none", 3849.12, null, null],
+  "gemini-flash-lite free 1000000": ["none", 89100, null, null],
+  "gemini-flash-lite paid 0": ["none", 0, null, null],
+  "gemini-flash-lite paid 123": ["none", 10.9593, null, null],
+  "gemini-flash-lite paid 7200": ["none", 641.52, null, null],
+  "gemini-flash-lite paid 43200": ["none", 3849.12, null, null],
+  "gemini-flash-lite paid 1000000": ["none", 89100, null, null],
+  "openai-nano free 0": ["none", 0, null, null],
+  "openai-nano free 123": ["none", 5.92245, null, null],
+  "openai-nano free 7200": ["none", 346.68, null, null],
+  "openai-nano free 43200": ["none", 2080.08, null, null],
+  "openai-nano free 1000000": ["none", 48150, null, null],
+  "openai-nano paid 0": ["none", 0, null, null],
+  "openai-nano paid 123": ["none", 5.92245, null, null],
+  "openai-nano paid 7200": ["none", 346.68, null, null],
+  "openai-nano paid 43200": ["none", 2080.08, null, null],
+  "openai-nano paid 1000000": ["none", 48150, null, null],
+  "claude-haiku free 0": ["none", 0, null, null],
+  "claude-haiku free 123": ["none", 2.5461, null, null],
+  "claude-haiku free 7200": ["none", 149.04000000000002, null, null],
+  "claude-haiku free 43200": ["none", 894.24, null, null],
+  "claude-haiku free 1000000": ["none", 20700, null, null],
+  "claude-haiku paid 0": ["none", 0, null, null],
+  "claude-haiku paid 123": ["none", 2.5461, null, null],
+  "claude-haiku paid 7200": ["none", 149.04000000000002, null, null],
+  "claude-haiku paid 43200": ["none", 894.24, null, null],
+  "claude-haiku paid 1000000": ["none", 20700, null, null],
+};
+
+it("matches the original prices and limits for every service, both plans and five loads", () => {
   for (const service of CATALOG) for (const plan of ["free", "paid"] as const) {
     const node = part("t", kindForService(service.kind, service.id), { service: service.id, plan });
     for (const dau of [0, 123, 7_200, 43_200, 1_000_000]) {
       const viaServer = service.kind === "database" || service.kind === "llm";
       const p = viaServer ? project([front, server, node], [line("f", "s"), line("s", "t")], { dau })
         : service.kind === "frontend" ? project([node], [], { dau }) : project([front, node], [line("f", "t")], { dau });
-      const expected = computeProject([node], p.workload, CATALOG).nodes[0];
       const actual = run(p).nodes.t!;
       if (service.kind === "frontend") {
         const routed = run(project([{ ...front, share: 1 }, { ...node, share: 0 }], [line("f", "t")], { dau }));
@@ -91,12 +203,13 @@ it("matches computeProject for every service, both plans and five loads", () => 
           breaksAt: actual.breaksAt });
       }
       const label = [service.id, plan, dau].join(" ");
-      expect(actual.status, label).toBe(({ calm: "ok", warn: "near", over: "over", none: "none" })[expected.status]);
-      expect(actual.cost, label).toBeCloseTo(expected.cost, 8);
-      if (expected.percent === null) expect(actual.percent, label).toBeNull();
-      else expect(actual.percent, label).toBeCloseTo(expected.percent, 8);
-      if (expected.breakingDau === null) expect(actual.breaksAt, label).toBeNull();
-      else expect(actual.breaksAt, label).toBeCloseTo(expected.breakingDau, 8);
+      const [status, cost, percent, breakingDau] = baseline[label];
+      expect(actual.status, label).toBe(({ calm: "ok", warn: "near", over: "over", none: "none" } as Record<string, string>)[status]);
+      expect(actual.cost, label).toBeCloseTo(cost, 8);
+      if (percent === null) expect(actual.percent, label).toBeNull();
+      else expect(actual.percent, label).toBeCloseTo(percent, 8);
+      if (breakingDau === null) expect(actual.breaksAt, label).toBeNull();
+      else expect(actual.breaksAt, label).toBeCloseTo(breakingDau, 8);
     }
   }
 });
