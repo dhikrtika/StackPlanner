@@ -485,13 +485,13 @@ test("each invalid draft keeps its description until that value changes", async 
   await expect(users).not.toHaveAttribute("aria-describedby");
   await expect(requests).toHaveValue("bad");
   await expect(requests).toHaveAccessibleDescription(/^Requests each:/);
-  await expect(page.getByRole("alert")).toHaveText(/^Requests each:/);
+  await expect(page.getByLabel("Simulation", { exact: true }).getByRole("alert")).toHaveText(/^Requests each:/);
 });
 
 test("budget shows grouped dollars, cents and precise compact amounts", async ({ page }) => {
   await open(page, { ...budget, nodes: [{ ...budget.nodes[0], price: 1070, units: 10000 }], edges: [] });
   const cost = page.getByLabel("Monthly cost, max");
-  for (const [raw, shown] of [["310.50", "$310.50"], ["1000", "$1,000"], ["10500000", "$10.5M"]]) {
+  for (const [raw, shown] of [["310.50", "$310.50"], ["1000", "$1,000"], ["1000.50", "$1,000.50"], ["10500000", "$10.5M"]]) {
     await cost.fill(raw);
     await cost.blur();
     await expect.soft(cost).toHaveValue(shown);
@@ -559,7 +559,7 @@ test("a paid service in a circle has no result and fixed costs still count", asy
     ? { ...n, price: undefined, service: "supabase", plan: "paid" } : n),
     edges: [...budget.edges, { id: "loop", source: "cache", target: "server1" }] });
   const breakdown = page.getByLabel("Where the total comes from");
-  await expect(breakdown).toContainText(/Supabase\s*No result/);
+  await expect(breakdown.getByText("No result").locator("..")).toHaveText("Server 1 · Cache · Supabase · Queue · WorkerNo result");
   await expect(breakdown).not.toContainText("Supabase (free)");
   await expect(page.getByTestId("summary-total")).toHaveText("$401.00");
 });
