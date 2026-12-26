@@ -293,6 +293,7 @@ describe("edge cases", () => {
     [null, "none"],
     [0, "calm"],
     [69.9, "calm"],
+    [70 - 1e-10, "warn"],
     [70, "warn"],
     [100, "warn"],
     [100.1, "over"],
@@ -352,4 +353,23 @@ it("keeps unlimited Pages usage uncapped even on Free", () => {
   expect(result).toMatchObject({ percent: null, status: "none", limitingMeter: null, breakingDau: null, cost: 0 });
   expect(result.meters[0]).toMatchObject({ limit: null, percent: null });
   expect(result.meters[0].usage).toBeGreaterThan(0);
+});
+
+it.each([
+  ["api-host", 486, 14],
+  ["postgres", 8000, 0],
+] as const)("ignores rounding noise but charges real excess for %s", (service, limit, expected) => {
+  const meter = SAMPLE_CATALOG.find(s => s.id === service)!.meters[0];
+  const cost = (usage: number) => computeNode({ id: "s", service, plan: "paid" }, workload(1),
+    SAMPLE_CATALOG, usage / meter.perDriver / 30).meters[0].paidCost;
+  expect(cost(limit * (1 + 1e-10))).toBe(expected);
+  expect(cost(limit + 1)).toBeGreaterThan(expected);
+});
+
+it("uses the same boundary for a paid usage credit", () => {
+  const cost = (usage: number) => computeNode({ id: "s", service: "vercel-functions", plan: "paid" },
+    workload(1), CATALOG, usage / 30).cost;
+  const included = 20 / 0.6 * 1_000_000;
+  expect(cost(included * (1 + 1e-10))).toBe(20);
+  expect(cost(included + 1)).toBeGreaterThan(20);
 });

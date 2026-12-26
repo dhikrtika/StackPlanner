@@ -1,3 +1,4 @@
+import { formatPercent } from "@/core/format";
 import { expect, it } from "vitest";
 import { CATALOG } from "@/core/catalog";
 import { emptyProject, kindForService } from "@/core/project";
@@ -386,14 +387,14 @@ it("is order independent, finite and monotone, with accurate first crossings on 
   }
 });
 
-it("handles 200 parts and 400 lines in under 100 ms", () => {
+it("handles 200 parts and 400 lines in under 50 ms", () => {
   const nodes = [front, ...Array.from({ length: 199 }, (_, i) => ({ ...db, id: String(i), capacity: i + 1 }))];
   const edges = nodes.slice(1).map(({ id }) => line("f", id));
   for (let i = 0; edges.length < 400; i++) edges.push(line(String(i % 99), String(99 + i % 100)));
   const p = project(nodes, edges);
   const start = performance.now();
   const r = run(p);
-  expect(performance.now() - start).toBeLessThan(100);
+  expect(performance.now() - start).toBeLessThan(50);
   expect(Object.keys(r.nodes)).toHaveLength(200);
   expect(r.lines).toHaveLength(400);
 });
@@ -404,4 +405,66 @@ it("still identifies the fullest part when no percentage is set", () => {
   const result = run(p);
   expect(result.fullestId).toBe("db");
   expect(result.targets.fullest).toBeNull();
+});
+
+it.each([[3, 1], [1, 3], [6, 1], [7, 1], [9, 1]])(
+  "keeps %i functions with %i units free at exactly one million calls each", (count, units) => {
+    const functions = Array.from({ length: count }, (_, i) =>
+      part(String(i), "serverless", { service: "vercel-functions", units }));
+    const p = project([front, lb, ...functions], [line("f", "lb"), ...functions.map(n => line("lb", n.id))],
+      { dau: count * units * 1_000_000 / 600 });
+    p.targets = { ...p.targets, maxCost: 0, maxPercent: 100 };
+    const r = run(p);
+    for (const { id } of functions) {
+      const node = r.nodes[id]!;
+      expect(node.meters[0].usage).toBeCloseTo(1_000_000, 6);
+      expect(formatPercent(node.percent!)).toBe("100%");
+      expect(node.status).toBe("near");
+    }
+    expect(r.totalCost).toBe(0);
+    expect(r.targets.cost?.pass).toBe(true);
+    expect(r.targets.fullest?.pass).toBe(true);
+  },
+);
+
+it("charges for one invocation beyond the free plan", () => {
+  const p = project([front, { ...server, service: "vercel-functions" }], [line("f", "s")],
+    { dau: 1_000_001 / 600 });
+  p.targets.maxCost = 0;
+  p.targets.maxPercent = 100;
+  const r = run(p);
+  expect(r.nodes.s).toMatchObject({ status: "over", cost: 20 });
+  expect(formatPercent(r.nodes.s!.percent!)).toBe("101%");
+  expect(r.targets.cost?.pass).toBe(false);
+  expect(r.targets.fullest?.pass).toBe(false);
+});
+
+const queue = part("q", "queue");
+const worker = part("w", "worker", { capacity: 3 });
+const queued = [line("f", "q"), line("q", "w")];
+
+it("keeps today's speed limit separate from the first plan crossing", () => {
+  const r = run(project([front, queue, worker, { ...server, service: "render", capacity: 4 }],
+    [...queued, line("w", "s")], { dau: 4320 }));
+  expect(r.nodes.s).toMatchObject({ percent: 75, limit: { kind: "speed" },
+    breakLimit: { kind: "plan", meter: { runsOutOf: "server capacity" } } });
+  expect(r.firstToBreak?.id).toBe("s");
+  expect(r.firstToBreak?.breaksAt).toBeCloseTo(8640);
+});
+
+it("judges a queue-fed worker against the 90% target by average", () => {
+  const r = run(project([front, queue, worker], queued, { dau: 8640 }));
+  expect(r.nodes.w!.judgedPercent).toBeCloseTo(66.67);
+  expect(r.nodes.w!.percent).toBeCloseTo(333.33);
+  expect(r.targets.fullest).toEqual({ id: "w", pass: true });
+});
+
+it("uses routed calls in formulas and resolves ties by id regardless of save order", () => {
+  const pair = ["b", "a"].map(id => part(id, "server", { service: "render" }));
+  const p = project([front, lb, ...pair], [line("f", "lb"), line("lb", "b"), line("lb", "a")]);
+  for (const r of [run(p), run({ ...p, nodes: p.nodes.reverse(), edges: p.edges.reverse() })]) {
+    expect(r.nodes.a!.meters[0].formula).toBe("72,000 requests/day × 30 days = 2.2M requests");
+    expect(r.fullestId).toBe("a");
+    expect(r.firstToBreak?.id).toBe("a");
+  }
 });

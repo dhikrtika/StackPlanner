@@ -344,6 +344,11 @@ test("a circle blocks fullness but preserves a known cost and a missed budget", 
   await expect(bar.locator("[aria-live]")).toContainText("No result");
   await expect(bar).toContainText("Some parts are in or behind a circle of lines.");
   await expect(bar.getByTestId("total-cost")).toHaveText("$496");
+  await expect.soft(bar).toContainText("Weak points can't be checked. An estimate, not a load test.");
+  await expect.soft(bar).not.toContainText("No single points of failure");
+  const summary = page.getByTestId("inspector");
+  await expect.soft(summary).toContainText("Some parts are in or behind a circle of lines.");
+  await expect.soft(summary).not.toContainText("first, at");
   await shot(page, "circle");
   await bar.getByLabel("Monthly cost, max").fill("400");
   await bar.getByLabel("Monthly cost, max").blur();
@@ -444,4 +449,16 @@ test("status rounding never hides a miss, and unchanged results stay quiet", asy
   await cost.blur();
   await expect(live).toContainText("Fail, 2 of 2 targets missed");
   expect(await changes.evaluate(count => count())).toBeGreaterThan(0);
+});
+
+test("the summary names the plan that runs out before peak capacity", async ({ page }) => {
+  const nodes = ["frontend", "queue", "worker", "server"].map((kind, i) => ({
+    id: kind, kind, label: kind, x: 250 * i, y: 0, plan: "free",
+    service: kind === "server" ? "render" : null,
+    capacity: kind === "worker" ? 3 : kind === "server" ? 4 : undefined,
+  }));
+  const edges = nodes.slice(1).map(({ id }, i) => ({ id: String(i), source: nodes[i].id, target: id }));
+  await open(page, { ...nineParts, nodes, edges, workload: { ...nineParts.workload, dau: 4320 } });
+  await expect(status(page, "server")).toContainText("75%");
+  await expect(page.getByTestId("inspector")).toContainText("Render Free runs out of server capacity first");
 });
