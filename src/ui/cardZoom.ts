@@ -35,9 +35,12 @@ export function fitCards(points: Point[], width: number, height: number, minimum
   const dy = Math.max(...ys) - top;
   // Only distances between top-left corners scale. Leave space for the last card.
   const inset = 12;
-  const fit = (size: typeof NORMAL) => Math.min(1,
-    dx ? (width - size.width - 2 * inset) / dx : 1,
-    dy ? (availableHeight - size.height) / dy : 1);
+  const fit = (size: typeof NORMAL) => {
+    const freeX = width - size.width - 2 * inset;
+    const freeY = availableHeight - size.height;
+    if (freeX < 0 || freeY < 0) return 0;
+    return Math.min(1, dx ? freeX / dx : 1, dy ? freeY / dy : 1);
+  };
   const normal = fit(NORMAL);
   const preferred = normal >= BREAKPOINT ? normal : Math.min(BREAKPOINT - 0.01, fit(SMALL));
   const zoom = Math.max(minimum, preferred);

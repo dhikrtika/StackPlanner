@@ -4,7 +4,7 @@ import {
   ControlButton, Controls, ReactFlow, SmoothStepEdge, useInternalNode, useReactFlow, useViewportStore,
   type BuiltInEdge, type EdgeProps, type ReactFlowProps,
 } from "@xyflow/react";
-import { useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { cardSize, fitCards, minimumZoom } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
 import { FitIcon } from "./icons";
@@ -35,19 +35,9 @@ function CardEdge(props: EdgeProps) {
 const edgeTypes = { smoothstep: CardEdge };
 
 function GaugeHint() {
-  const measure = useCallback((hint: HTMLParagraphElement | null) => {
-    if (!hint) return;
-    const canvas = hint.closest(".react-flow")!;
-    const controls = canvas.querySelector(".react-flow__controls")!;
-    const observer = new ResizeObserver(() => {
-      const fits = hint.getBoundingClientRect().left >= controls.getBoundingClientRect().right + 8;
-      hint.style.visibility = fits ? "visible" : "hidden";
-    });
-    for (const el of [canvas, controls, hint]) observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  // Controls end at 95px. Leave an 8px gap, 23.5rem for the text and 1.5rem on the right.
   return (
-    <p ref={measure} className="pointer-events-none invisible absolute right-6 bottom-[21px] z-5 w-max whitespace-nowrap text-xs text-muted">
+    <p className="pointer-events-none absolute right-6 bottom-[21px] z-5 hidden w-max bg-canvas whitespace-nowrap text-xs text-muted @min-[calc(103px+25rem)]:block">
       The bar on each card shows how full it is. The line across it is the limit.
     </p>
   );
@@ -89,8 +79,10 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
     };
   }, [anchor, props.elementsSelectable]);
 
+  // Treat repeated arrow presses like a drag until the card loses focus.
+  const [movingByKey, setMovingByKey] = useState<string | null>(null);
   const [settled, setSettled] = useState(nodes);
-  if (nodes !== settled && !nodes.some(n => n.dragging)) setSettled(nodes);
+  if (nodes !== settled && !nodes.some(n => n.dragging || n.id === movingByKey)) setSettled(nodes);
   const points = useMemo(() => settled.map(n => n.position), [settled]);
   const minZoom = useMemo(() => minimumZoom(points), [points]);
 
@@ -119,6 +111,18 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
     <ReactFlow<FlowNode, BuiltInEdge>
       {...props}
       nodes={displayed}
+      className="@container"
+      onKeyDownCapture={event => {
+        const node = event.target as HTMLElement;
+        if (!node.matches(".react-flow__node")) return;
+        if (!node.classList.contains("selected")) {
+          // React Flow treats Escape on an unselected node as a selection request.
+          if (event.key === "Escape") event.stopPropagation();
+        } else if (event.key.startsWith("Arrow")) {
+          setMovingByKey(node.dataset.id!);
+        }
+      }}
+      onPointerDownCapture={() => setMovingByKey(null)}
       onPointerOver={event => {
         const node = (event.target as Element).closest<HTMLElement>(".react-flow__node");
         if (event.relatedTarget instanceof Node && node?.contains(event.relatedTarget)) return;
@@ -133,7 +137,10 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
         if (node) setHover(null);
         setFocus(node);
       }}
-      onBlurCapture={() => setFocus(null)}
+      onBlurCapture={() => {
+        setFocus(null);
+        setMovingByKey(null);
+      }}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       minZoom={minZoom}
@@ -147,7 +154,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
           <FitIcon />
         </ControlButton>
       </Controls>
-      {nodes.length > 0 && <GaugeHint />}
+      {cost.nodes.some(n => n.service && n.percent !== null) && <GaugeHint />}
     </ReactFlow>
   );
 }

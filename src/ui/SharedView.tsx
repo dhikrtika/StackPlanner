@@ -57,6 +57,7 @@ export function SharedView({ project }: { project: Project }) {
               edges={styledEdges}
               ariaLabelConfig={{ "node.a11yDescription.default": "" }}
               nodesFocusable
+              edgesFocusable={false}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}
