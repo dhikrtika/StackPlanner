@@ -27,7 +27,7 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
   const sum = (group: typeof rows) => group.reduce((total, r) => total + r.cost, 0);
   const calls = ai.reduce((total, r) => total + (r.card.flow?.average.total ?? 0), 0) * 86_400 * DAYS_PER_MONTH;
   const first = rows.find(r => r.card.first);
-  const limit = first?.card.flow?.limit;
+  const limit = first?.card.flow?.breakLimit;
   const at = result?.firstToBreak?.breaksAt;
   const total = result?.totalCost ?? 0;
 
@@ -57,6 +57,8 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
 
       {nodes.length === 0 ? (
         <p className="text-body text-muted">Add building blocks to the canvas to see what your stack costs.</p>
+      ) : result?.problems.some(p => p.kind === "cycle") ? (
+        <p className="text-body text-muted">Some parts are in or behind a circle of lines.</p>
       ) : configured.length === 0 ? (
         <p className="text-body text-muted">Select a block and pick its service to see usage and cost.</p>
       ) : first && limit && at != null ? (

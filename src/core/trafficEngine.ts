@@ -322,7 +322,7 @@ function describeLine(edge: Edge, input: Mix) {
 }
 
 // Ignore rounding noise at inclusive thresholds, e.g. 350 × (1 − 0.8).
-function exceeds(value: number, limit: number) {
+export function exceeds(value: number, limit: number) {
   return value - limit > 1e-9 * Math.max(value, limit);
 }
 

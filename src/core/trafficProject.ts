@@ -57,7 +57,7 @@ function planLimits({ nodes, workload }: Project, catalog: Catalog) {
 function price(node: ProjectNode, flow: Flow | null, workload: Workload, catalog: Catalog) {
   const units = node.units ?? 1;
   const daily = (flow?.average.total ?? 0) * SECONDS_PER_DAY / units;
-  // Avoid rounding a whole allowance or instance up after converting back from req/s.
+  // Preserve whole daily calls so token bills in whole dollars stay exact for screen readers.
   const rounded = Math.round(daily);
   const calls = Math.abs(daily - rounded) <= Number.EPSILON * daily * 4 ? rounded : daily;
   const bill = computeNode(node, workload, catalog, calls);
@@ -78,16 +78,18 @@ const planStatus = { calm: "ok", warn: "near", over: "over", none: "none" } as c
 function measure(speed: Flow, bill: NodeResult, cost: number) {
   const usePlan = bill.percent !== null && bill.percent > (speed.judgedPercent ?? -1);
   const basis = speed.backlog === null ? "peak" : "average";
-  const limit = usePlan ? { kind: "plan", meter: bill.limitingMeter! } as const
-    : speed.capacity === null ? null : { kind: "speed", basis, capacity: speed.capacity } as const;
-  const planBreaksAt = speed.averageBreaksAt ?? null;
-  const breaksAt = speed.breaksAt === null ? planBreaksAt : Math.min(speed.breaksAt, planBreaksAt ?? Infinity);
+  const planLimit = bill.limitingMeter && { kind: "plan", meter: bill.limitingMeter } as const;
+  const speedLimit = speed.capacity === null ? null : { kind: "speed", basis, capacity: speed.capacity } as const;
+  const limit = usePlan ? planLimit : speedLimit;
+  const planFirst = speed.averageBreaksAt != null && speed.averageBreaksAt < (speed.breaksAt ?? Infinity);
+  const breaksAt = planFirst ? speed.averageBreaksAt! : speed.breaksAt;
+  const breakLimit = breaksAt === null ? null : planFirst ? planLimit : speedLimit;
   return {
     average: speed.average, peak: speed.peak, speed, limit, cost, plan: bill.plan, meters: bill.meters,
     percent: usePlan ? bill.percent : speed.percent,
     judgedPercent: usePlan ? bill.percent : speed.judgedPercent,
     status: usePlan ? planStatus[bill.status] : speed.status,
-    breaksAt, planBreaksAt,
+    breaksAt, breakLimit,
   };
 }
 

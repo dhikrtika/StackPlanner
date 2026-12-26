@@ -102,7 +102,7 @@ export function TargetResults() {
           </p>
         </>}
       </div>
-      {cards.size > 0 && <p className="mt-1 text-xs text-muted">{warning} An estimate, not a load test.</p>}
+      {cards.size > 0 && <p className="mt-1 text-xs text-muted">{cycle ? "Weak points can't be checked." : warning} An estimate, not a load test.</p>}
     </div>
   );
 }
