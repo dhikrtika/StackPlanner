@@ -68,7 +68,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
       <div className="flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
         <KindIcon kind={data.componentKind} />
         <div className={`flex flex-col text-ink ${small ? "" : "gap-px"}`} style={{ width: text }}>
-          <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card leading-[18px]"}`}>{name}</p>
+          <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card leading-[1.125rem]"}`}>{name}</p>
           {!result?.service ? (
             <p data-row="status" className="text-xs text-muted">No service yet</p>
           ) : result.percent !== null && (

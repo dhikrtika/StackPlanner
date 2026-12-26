@@ -41,7 +41,8 @@ export function Cost({ amount, card = false }: { amount: number; card?: boolean 
 export function summaryLine({ status, plan, service }: NodeResult): string {
   if (status === "over") return plan === "free" ? "Over free tier" : "Over plan allowance";
   if (status === "warn") return "Close to the limit";
-  if (status === "calm") return plan === "free" ? "Inside free tier" : "Inside plan allowance";
+  if (service && plan === "free") return "Inside free tier";
+  if (status === "calm") return "Inside plan allowance";
   return service?.meters.some((m) => chargesByUse(m.paid)) ? "Pay for what you use" : "Flat monthly price";
 }
 

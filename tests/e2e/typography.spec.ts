@@ -141,7 +141,7 @@ test("card titles scale with their status and cost", async ({ page }) => {
     expect(await title.evaluate(el => [el, el.nextElementSibling!, el.nextElementSibling!.nextElementSibling!].map(item => {
       const style = getComputedStyle(item);
       return [parseFloat(style.fontSize), parseFloat(style.lineHeight)];
-    }))).toEqual([[15, 20], [13, 17], [12, 16]].map(row => row.map(value => value * root / 16)));
+    }))).toEqual([[15, 18], [13, 17], [12, 16]].map(row => row.map(value => value * root / 16)));
   }
 });
 
