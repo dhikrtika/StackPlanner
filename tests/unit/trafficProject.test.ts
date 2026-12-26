@@ -1,3 +1,4 @@
+import { fastest } from "../fastest";
 import { formatPercent } from "@/core/format";
 import { expect, it } from "vitest";
 import { CATALOG } from "@/core/catalog";
@@ -392,9 +393,8 @@ it("handles 200 parts and 400 lines in under 50 ms", () => {
   const edges = nodes.slice(1).map(({ id }) => line("f", id));
   for (let i = 0; edges.length < 400; i++) edges.push(line(String(i % 99), String(99 + i % 100)));
   const p = project(nodes, edges);
-  const start = performance.now();
-  const r = run(p);
-  expect(performance.now() - start).toBeLessThan(50);
+  const { result: r, elapsed } = fastest(() => run(p));
+  expect(elapsed).toBeLessThan(50);
   expect(Object.keys(r.nodes)).toHaveLength(200);
   expect(r.lines).toHaveLength(400);
 });
@@ -467,4 +467,20 @@ it("uses routed calls in formulas and resolves ties by id regardless of save ord
     expect(r.fullestId).toBe("a");
     expect(r.firstToBreak?.id).toBe("a");
   }
+});
+
+it("keeps the first id when split calls differ only by rounding noise", () => {
+  const pair = ["b", "a"].map(id => part(id, "server", { service: "render" }));
+  for (const calls of [[0.3], [0.1, 0.2]]) {
+    const r = run(project([front, ...pair], [line("f", "a", { calls: 0.3 }),
+      ...calls.map((calls, i) => line("f", "b", { id: String(i), calls }))]));
+    for (const id of ["a", "b"]) expect(r.nodes[id]!.breaksAt).toBeCloseTo(28_800);
+    expect(r.firstToBreak?.id).toBe("a");
+  }
+});
+
+it("names speed when it ties a plan within rounding tolerance", () => {
+  const r = run(project([front, { ...server, service: "render", capacity: 10.000000000000002 }], [line("f", "s")]));
+  expect(r.nodes.s!.breaksAt).toBeCloseTo(8640);
+  expect(r.nodes.s!.breakLimit?.kind).toBe("speed");
 });

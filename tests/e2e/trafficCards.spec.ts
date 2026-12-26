@@ -31,7 +31,7 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
   await sql.hover();
   await expect(page.getByRole("tooltip").locator("div")).toHaveText([
     "SQL · Custom", "Near limit: 83% of 500 requests per second",
-    "Receives 417 requests per second at peak.", "Runs out first, at about 1,200,000 daily users",
+    "Receives 417 requests per second at peak.", "Runs out first, at 1,200,000 daily users",
   ]);
   expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(JSON.stringify(nineParts));
   await page.locator('.react-flow__edge[data-id="cache-sql"]').focus();
@@ -167,13 +167,13 @@ test("Escape discards a valid draft in both simulation fields", async ({ page })
 test("the summary and details explain the first speed limit and fixed prices", async ({ page }) => {
   await open(page, nineParts);
   const panel = page.getByTestId("inspector");
-  await expect(panel).toContainText("SQL database reaches its limit of 500 requests per second first, at about 1,200,000 daily users.");
+  await expect(panel).toContainText("SQL database reaches its limit of 500 requests per second first, at 1,200,000 daily users.");
   await expect(page.getByTestId("summary-count")).toHaveText("9 services");
   await expect(page.getByLabel("Where the total comes from")).toContainText("$496.00");
   await expect(page.getByTestId("total-cost")).toHaveText("$496");
   await panel.getByRole("button", { name: /SQL database.*Custom/ }).click();
   await expect(panel).toContainText("417 of 500 requests per second");
-  await expect(panel).toContainText("Breaks at ~1,200,000 daily users");
+  await expect(panel).toContainText("Breaks at 1,200,000 daily users");
 });
 
 test("traffic controls line up and persist changes to routed peak traffic", async ({ page }) => {
@@ -312,7 +312,12 @@ test("targets and live result line up at desktop and tablet sizes", async ({ pag
   expect(await bar.getByTestId("total-cost").boundingBox()).toMatchObject({ x: 821 });
   expect(await live.getByText("Pass, both targets met").boundingBox()).toMatchObject({ x: 944 });
   expect(await bar.getByText(/3 single points/).boundingBox()).toMatchObject({ x: 912, y: 861 });
+  expect(await bar.evaluate(el => el.tabIndex)).toBe(-1);
   await shot(page, "pass");
+  await node(page, "sql").click();
+  await page.mouse.move(0, 0);
+  await expect(page.getByTestId("node-summary")).toContainText("Breaks at 1,200,000");
+  await shot(page, "sql");
   await page.setViewportSize({ width: 1024, height: 768 });
   // Keep all three columns in the narrow canvas at the zoom floor.
   await open(page, { ...budget, nodes: budget.nodes.map(n => ({ ...n, x: (n.x - 12) / 350 * 302 })) });
@@ -334,7 +339,7 @@ test("removing the cache misses only the fullness target", async ({ page }) => {
   await expect(bar).toContainText("Fail, 1 of 2 targets missed");
   await expect(bar).toContainText("SQL database breaks first, at 432,000 daily users.");
   await expect(bar).toContainText("2 single points of failure.");
-  await expect(page.getByTestId("inspector")).toContainText("first, at about 432,000 daily users.");
+  await expect(page.getByTestId("inspector")).toContainText("first, at 432,000 daily users.");
   await expect(bar.getByTestId("fullest").locator("..").getByRole("img", { name: "Fail" })).toBeVisible();
   await expect(bar.getByTestId("total-cost").locator("..").getByRole("img", { name: "Pass" })).toBeVisible();
   await shot(page, "fail");
@@ -444,7 +449,7 @@ test("status rounding never hides a miss, and unchanged results stay quiet", asy
   const cost = bar.getByLabel("Monthly cost, max");
   await cost.fill("$1,000,000,000");
   await cost.blur();
-  await expect(cost).toHaveAttribute("title", "$1000000000");
+  await expect(cost).toHaveAttribute("title", "$1,000,000,000");
   await expect(cost).toHaveValue("$1B");
   expect(await changes.evaluate(count => count())).toBe(0);
   await cost.fill("0");
@@ -499,7 +504,7 @@ test("budget shows grouped dollars, cents and precise compact amounts", async ({
   await expect(page.getByTestId("total-cost")).toHaveText("$10.7M");
   await expect(page.getByTestId("total-cost").locator("..").getByRole("img", { name: "Fail" })).toBeVisible();
   await cost.focus();
-  await expect(cost).toHaveValue("$10500000");
+  await expect(cost).toHaveValue("$10,500,000");
 });
 
 test("large percentages keep the peak rate readable throughout the design", async ({ page }) => {
@@ -531,6 +536,20 @@ for (const [width, height, font] of [[1440, 900, 200], [720, 450, 100]]) {
     const bar = page.getByLabel("Simulation", { exact: true });
     expect(await bar.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth > el.clientWidth &&
       el.clientWidth <= innerWidth && getComputedStyle(el).overflowX === "auto")).toBe(true);
+    await bar.getByRole("textbox").first().focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(bar).toBeFocused();
+    await expect(bar).toHaveCSS("outline-style", "solid");
+    const scroll = async (key: string) => {
+      for (let i = 0; i < 50; i++) await page.keyboard.press(key);
+    };
+    await scroll("ArrowRight");
+    await expect.poll(() => bar.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThan(1);
+    await expect(bar.getByText("Pass, both targets met")).toBeInViewport({ ratio: 1 });
+    await expect(bar.getByTestId("total-cost")).toBeInViewport({ ratio: 1 });
+    await shot(page, "keyboard-" + width);
+    await scroll("ArrowLeft");
+    await expect.poll(() => bar.evaluate(el => el.scrollLeft)).toBe(0);
     for (const item of [...await bar.getByRole("textbox").all(), bar.locator("[aria-live]")]) {
       await item.scrollIntoViewIfNeeded();
       await expect(item).toBeInViewport({ ratio: 0.99 });
@@ -639,4 +658,45 @@ test("a worker with the same shown average and peak gets no extra sentence", asy
 test("a rounded breaking point is marked as approximate", async ({ page }) => {
   await open(page, { ...budget, nodes: [{ ...budget.nodes[0], capacity: 100 }], edges: [] });
   await expect(page.getByLabel("Simulation", { exact: true })).toContainText("at about 86,000 daily users");
+});
+
+test("Enter keeps the exact grouped budget in the focused field", async ({ page }) => {
+  await open(page, budget);
+  const cost = page.getByLabel("Monthly cost, max");
+  for (const value of ["$310.50", "$10,500,000", "$12,345.67"]) {
+    await cost.fill(value);
+    await cost.press("Enter");
+    await expect(cost).toBeFocused();
+    await expect(cost).toHaveValue(value);
+  }
+});
+
+test("a tiny charge misses a zero budget without growing the bar", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], price: 1e-100 }], edges: [],
+    targets: { ...budget.targets, maxCost: 0 } });
+  const cost = page.getByTestId("total-cost");
+  await expect(cost.locator("..").getByRole("img", { name: "Fail" })).toBeVisible();
+  await expect(cost).toHaveText("<$0.01");
+  expect(await page.getByLabel("Simulation", { exact: true }).boundingBox()).toMatchObject({ height: 108 });
+});
+
+test("a fractional capacity stays exact in the summary, tooltip and details", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], capacity: 1.5 }], edges: [] });
+  const panel = page.getByTestId("inspector");
+  const capacity = "1.5 requests per second";
+  await expect(panel).toContainText(capacity);
+  await node(page, "frontend").hover();
+  await expect(page.getByRole("tooltip")).toContainText(capacity);
+  await node(page, "frontend").click();
+  await expect(panel).toContainText(capacity);
+});
+
+test("a circle keeps the paid Supabase fee with prices and only the zero estimate has no result", async ({ page }) => {
+  await open(page, { ...budget, nodes: budget.nodes.map(n => n.id === "cache" || n.id === "sql"
+    ? { ...n, price: undefined, capacity: undefined, service: n.id === "sql" ? "supabase" : "upstash-redis", plan: "paid" } : n),
+    edges: [...budget.edges, { id: "loop", source: "sql", target: "server1" }] });
+  const breakdown = page.getByLabel("Where the total comes from");
+  await expect(breakdown.getByText("No result").locator("..")).toHaveText("Upstash RedisNo result");
+  await expect(breakdown.getByText(/Supabase/).locator("../..")).toContainText("$351.00");
+  await expect(page.getByTestId("summary-total")).toHaveText("$351.00");
 });

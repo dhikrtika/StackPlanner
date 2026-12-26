@@ -34,7 +34,7 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   await setDau(page, "5k");
   await expect(dauInput(page)).toHaveValue("5,000");
   await expect(card(page, "database")).toHaveAttribute("data-status", "over");
-  await expect(page.getByTestId("node-summary")).toContainText("Breaks at ~4,200 daily users");
+  await expect(page.getByTestId("node-summary")).toContainText("Breaks at about 4,200 daily users");
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect(page.getByTestId("bottleneck-banner")).toHaveCount(0);
   await page.getByRole("button", { name: "Close" }).click();

@@ -180,6 +180,10 @@ it.each([
   ["$", 1000.5, 1000.5, "$1,000.50", "$1,000.50"],
   ["$", 10_550_001, 10_550_002, "$10.55M", "$10.55M"],
   ["$", 10_550_002, 10_550_001, "$10.550002M", "$10.550001M"],
+  ["$", 1e-100, 0, "<$0.01", "$0"],
+  ["$", 0.009, 1, "<$0.01", "$1"],
+  ["$", 0.004, 0.003, "$0.004", "$0.003"],
+  ["$", 0.003, 0.003, "$0.003", "$0.003"],
   ["$", 310.501, 310.5, "$310.501", "$310.50"],
   ["%", 83.74, 83.75, "83.7%", "83.75%"],
   ["%", 83.751, 83.75, "84%", "83.75%"],
@@ -204,6 +208,12 @@ it("never shows a result and target that contradict the verdict", () => {
       const value = limit * (1 + sign * change);
       const { result, target } = formatComparison(unit, value, limit, value <= limit);
       if (result === "<1%") { expect(value).toBeLessThan(1); continue; }
+      if (result === "<$0.01") {
+        expect(value).toBeGreaterThan(0);
+        expect(value).toBeLessThan(0.01);
+        expect(read(target) >= 0.01).toBe(value <= limit);
+        continue;
+      }
       const text = `${result} against ${target} for ${value} and ${limit}`;
       expect(read(result) <= read(target), text).toBe(value <= limit);
       expect(read(result) <= limit, text).toBe(value <= limit);
