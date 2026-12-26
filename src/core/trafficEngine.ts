@@ -33,6 +33,12 @@ export type Line = Design["lines"][number];
 type Parsed = z.output<typeof design>;
 type Problem = { kind: "missing" | "self" | "shares" | "cycle" | "unreached"; ids: string[] };
 
+interface TrafficOptions {
+  /** Additional thresholds in average req/s. These never throttle outgoing traffic. */
+  averageLimits?: ReadonlyMap<string, number>;
+  splitLlmCalls?: boolean;
+}
+
 interface Part {
   component: Parsed["components"][number];
   capacity: number | null;
@@ -47,6 +53,7 @@ interface Edge {
   source: Part;
   target: Part;
   factor: number;
+  callsPerShare?: number;
 }
 
 function shares(values: (number | undefined)[], ids: string[], problems?: Problem[]) {
@@ -63,7 +70,7 @@ function compare(a: string, b: string) {
 }
 
 /** Parse into a private graph. Sorting here also fixes the order of floating-point sums and ties. */
-function graph({ components, lines }: Parsed, problems: Problem[]) {
+function graph({ components, lines }: Parsed, problems: Problem[], splitLlmCalls?: boolean) {
   const parts: Part[] = components.map((component) => ({
     component, capacity: component.capacity === null ? null : component.capacity * component.units,
     share: 0, incoming: [], outgoing: [], queueOnly: false,
@@ -92,7 +99,10 @@ function graph({ components, lines }: Parsed, problems: Problem[]) {
     part.queueOnly = incoming.length > 0 && incoming.every((e) => e.source.component.kind === "queue");
     if (component.kind === "loadBalancer" && outgoing.length) {
       const split = shares(outgoing.map((e) => e.line.share), [component.id], problems);
-      outgoing.forEach((e, i) => { e.factor = split[i]; });
+      outgoing.forEach((e, i) => {
+        e.callsPerShare = splitLlmCalls && e.target.component.kind === "llm" ? e.line.calls : 1;
+        e.factor = split[i] * e.callsPerShare;
+      });
     }
   }
 
@@ -155,7 +165,8 @@ function propagate(order: Part[], rate: number, readShare: number, scale = cap, 
       const edge = edges[i];
       const mix = received.get(edge.target);
       if (!mix) continue; // Blocked by a cycle.
-      const sent = transfer(edge, input, fraction * (split?.[i] ?? edge.factor));
+      const factor = split ? split[i] * (edge.callsPerShare ?? 1) : edge.factor;
+      const sent = transfer(edge, input, fraction * factor);
       mix.reads += sent.reads;
       mix.writes += sent.writes;
     }
@@ -167,9 +178,10 @@ function propagate(order: Part[], rate: number, readShare: number, scale = cap, 
 interface Threshold {
   rate: number | null;
   formula: string;
+  averageRate?: number | null;
 }
 
-function thresholds(order: Part[], readShare: number) {
+function thresholds(order: Part[], readShare: number, averageLimits?: ReadonlyMap<string, number>) {
   // Ignoring caps gives the initial slope. Excluding their outputs leaves only paths that grow forever.
   const linear = propagate(order, 1, readShare, () => 1);
   const growth = propagate(order, 1, readShare, (p) => p.queueOnly && p.capacity !== null ? 0 : 1);
@@ -195,16 +207,21 @@ function thresholds(order: Part[], readShare: number) {
       if (!total(transfer(edge, linear.get(edge.source)!, edge.factor))) continue;
       first = Math.min(first, firstCap.get(edge.source)!);
     }
-    const estimate = part.capacity && slope ? part.capacity / slope : Infinity;
-    let rate = estimate > 0 && Number.isFinite(estimate) ? estimate : null;
-    let formula = `${part.capacity} / ${slope}`;
     const direct = total(growth.get(part)!);
-    if (rate !== null && rate > first) {
-      rate = crossing(rate, direct, caps, nested, part.capacity!, (x) => at(part, x));
-      formula = `${rate} frontend req/s delivers ${part.capacity} req/s after caps`;
+    function threshold(limit: number | null): Threshold {
+      const estimate = limit && slope ? limit / slope : Infinity;
+      if (limit && estimate > first && Number.isFinite(estimate)) {
+        const rate = crossing(estimate, direct, caps, nested, limit, (x) => at(part, x));
+        return { rate, formula: `${rate} frontend req/s delivers ${limit} req/s after caps` };
+      }
+      const rate = estimate > 0 && Number.isFinite(estimate) ? estimate : null;
+      return { rate, formula: `${limit} / ${slope}` };
     }
-    result.set(part, { rate, formula });
-    const capAt = part.queueOnly && rate !== null ? rate : Infinity;
+    const speed = threshold(part.capacity);
+    const averageLimit = averageLimits?.get(part.component.id);
+    if (averageLimit !== undefined) speed.averageRate = threshold(averageLimit).rate;
+    result.set(part, speed);
+    const capAt = part.queueOnly && speed.rate !== null ? speed.rate : Infinity;
     if (Number.isFinite(capAt)) {
       caps.add(capAt);
       if (first < Infinity) {
@@ -305,20 +322,20 @@ function describeLine(edge: Edge, input: Mix) {
 }
 
 // Ignore rounding noise at inclusive thresholds, e.g. 350 × (1 − 0.8).
-function exceeds(value: number, limit: number) {
+export function exceeds(value: number, limit: number) {
   return value - limit > 1e-9 * Math.max(value, limit);
 }
 
 function measure(part: Part, average: ReturnType<typeof describeInput>, peak: ReturnType<typeof describeInput>,
-  { rate, formula }: Threshold, { requestsPerUser, peakFactor }: Parsed["load"]) {
+  { rate, formula, averageRate }: Threshold, { requestsPerUser, peakFactor }: Parsed["load"]) {
   const { capacity, queueOnly, component } = part;
   const percent = capacity ? peak.total / capacity * 100 : null;
   const judgedPercent = queueOnly && capacity ? average.total / capacity * 100 : percent;
   const status = judgedPercent === null ? "none" : exceeds(judgedPercent, 100) ? "over" : exceeds(70, judgedPercent) ? "ok" : "near";
   const backlog = queueOnly && capacity ? Math.max(0, peak.total - capacity) : null;
-  function users(factor: number) {
-    if (rate === null || !factor || !requestsPerUser) return null;
-    const count = rate / factor * (86_400 / requestsPerUser);
+  function users(factor: number, inputRate = rate) {
+    if (inputRate === null || !factor || !requestsPerUser) return null;
+    const count = inputRate / factor * (86_400 / requestsPerUser);
     return Number.isFinite(count) ? count : null;
   }
   const basis = queueOnly ? "average" : "peak";
@@ -334,7 +351,8 @@ function measure(part: Part, average: ReturnType<typeof describeInput>, peak: Re
     fallsBehindAt: fallsBehindAt === null ? "No backlog expected"
       : `peak (${formula}) × 86400 / ${requestsPerUser} / ${peakFactor}`,
   };
-  return { average, peak, capacity, percent, judgedPercent, status, backlog, breaksAt, fallsBehindAt, steps };
+  const extra = averageRate === undefined ? {} : { averageBreaksAt: users(1, averageRate) };
+  return { average, peak, capacity, percent, judgedPercent, status, backlog, breaksAt, fallsBehindAt, steps, ...extra };
 }
 
 type Measurement = ReturnType<typeof measure>;
@@ -350,25 +368,25 @@ function failurePoints(order: Part[], nodes: Record<string, Measurement | null>,
   }).map((p) => p.component.id).sort();
 }
 
-function maximum(parts: Part[], limit: number | undefined, get: (id: string) => number | null, sum?: number) {
+export function maximum(ids: string[], limit: number | undefined, get: (id: string) => number | null, sum?: number) {
   if (limit === undefined) return null;
-  const highest = parts.reduce((max, p) => Math.max(max, get(p.component.id) ?? -1), -1);
-  for (const { component: { id } } of parts) {
+  const highest = ids.reduce((max, id) => Math.max(max, get(id) ?? -1), -1);
+  for (const id of ids) {
     const value = get(id);
     if (value !== null && !exceeds(highest, value)) return { id, pass: !exceeds(sum ?? highest, limit) };
   }
   return null;
 }
 
-function evaluate(input: Parsed) {
+function evaluate(input: Parsed, options?: TrafficOptions) {
   const { load, targets } = input;
   const problems: Problem[] = [];
-  const { parts, order, blocked } = graph(input, problems);
+  const { parts, order, blocked } = graph(input, problems, options?.splitLlmCalls);
   const rate = load.users * load.requestsPerUser / 86_400;
   const demand = `${load.users} × ${load.requestsPerUser} / 86400`;
   const average = propagate(order, rate, load.readShare);
   const peak = propagate(order, rate * load.peakFactor, load.readShare);
-  const limits = thresholds(order, load.readShare);
+  const limits = thresholds(order, load.readShare, options?.averageLimits);
   const nodes: Record<string, Measurement | null> = Object.create(null);
   const costs: Record<string, { value: number; steps: string }> = Object.create(null);
   let totalCost = 0;
@@ -392,19 +410,20 @@ function evaluate(input: Parsed) {
   }
   const singlePoints = failurePoints(order, nodes, load.readShare);
   const costSteps = parts.map(({ component: { id } }) => `${id} (${costs[id].value})`).join(" + ") || "0";
-  const fullest = blocked.length ? null : maximum(parts, targets.maxPercent, (id) => nodes[id]!.judgedPercent);
-  const cost = maximum(parts, targets.maxCost, (id) => costs[id].value, totalCost);
+  const ids = parts.map((p) => p.component.id);
+  const fullest = blocked.length ? null : maximum(ids, targets.maxPercent, (id) => nodes[id]!.judgedPercent);
+  const cost = maximum(ids, targets.maxCost, (id) => costs[id].value, totalCost);
   const singlePoint = targets.noSinglePoint && parts.length && (!blocked.length || singlePoints.length)
     ? { pass: !singlePoints.length, id: singlePoints[0] ?? null } : null;
   return { nodes, lines, costs, totalCost, costSteps, problems, singlePoints, targets: { fullest, cost, singlePoint } };
 }
 
-function hasOverflow(value: unknown): boolean {
+export function hasOverflow(value: unknown): boolean {
   if (typeof value === "number") return !Number.isFinite(value);
   return value !== null && typeof value === "object" && Object.values(value).some(hasOverflow);
 }
 
-export function computeTraffic(input: Design): { result: ReturnType<typeof evaluate> | null; errors: string[] } {
+export function computeTraffic(input: Design, options?: TrafficOptions): { result: ReturnType<typeof evaluate> | null; errors: string[] } {
   const parsed = design.safeParse(input);
   if (!parsed.success) {
     return { result: null, errors: parsed.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`) };
@@ -415,7 +434,7 @@ export function computeTraffic(input: Design): { result: ReturnType<typeof evalu
     || a.calls - b.calls || (a.share ?? -1) - (b.share ?? -1));
   const duplicates = components.filter((c, i) => c.id === components[i - 1]?.id);
   if (duplicates.length) return { result: null, errors: duplicates.map((c) => `Duplicate id: ${c.id}`) };
-  const result = evaluate(parsed.data);
+  const result = evaluate(parsed.data, options);
   if (hasOverflow(result)) return { result: null, errors: ["Traffic or cost exceeds numeric range"] };
   return { result, errors: [] };
 }

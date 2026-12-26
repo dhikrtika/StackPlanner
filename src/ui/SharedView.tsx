@@ -6,17 +6,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Project } from "@/shared/types";
-import { CostContext, useProjectCost } from "./cost";
 import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
+import { cardTraffic, TrafficContext } from "./traffic";
 import { projectToFlow } from "./flowMapping";
 import { queueImport } from "./store";
 
 export function SharedView({ project }: { project: Project }) {
   const router = useRouter();
-  const [{ nodes, edges, workload }] = useState(() => projectToFlow(project));
+  const [{ nodes, edges }] = useState(() => projectToFlow(project));
   const [styledEdges] = useState(() => styleEdges(edges));
-  const cost = useProjectCost(nodes, workload);
+  const [traffic] = useState(() => cardTraffic(project));
   const [failed, setFailed] = useState(false);
 
   const duplicate = () => {
@@ -50,7 +50,7 @@ export function SharedView({ project }: { project: Project }) {
         </p>
       )}
       <main className="min-h-0 flex-1" data-testid="canvas">
-        <CostContext.Provider value={cost}>
+        <TrafficContext.Provider value={traffic}>
           <ReactFlowProvider initialNodes={nodes}>
             <CardFlow
               nodes={nodes}
@@ -65,7 +65,7 @@ export function SharedView({ project }: { project: Project }) {
               fitView
             />
           </ReactFlowProvider>
-        </CostContext.Provider>
+        </TrafficContext.Provider>
       </main>
     </div>
   );

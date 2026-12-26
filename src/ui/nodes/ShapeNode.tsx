@@ -1,11 +1,13 @@
 "use client";
 
 import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/react";
-import type { NodeResult, Status } from "@/core/costEngine";
-import { formatCount, formatPercent, formatUSD } from "@/core/format";
+import { useLayoutEffect, useRef } from "react";
+import type { Status } from "@/core/costEngine";
+import { formatCount, formatPercent, formatShortCount, formatUSD } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import { cardSize } from "../cardZoom";
-import { Cost, useCost } from "../cost";
+import { rateLabel, rateWords, useTraffic, type CardTraffic } from "../traffic";
+import { Cost } from "../cost";
 import type { CardData, FlowNode } from "../flowMapping";
 import { OverIcon, TriangleIcon } from "../icons";
 import { KindIcon, kindName } from "./KindIcon";
@@ -27,21 +29,50 @@ function Gauge({ percent, status, border, size }: { percent: number; status: Sta
   );
 }
 
-function cardName(data: CardData, configured: boolean) {
+export function cardName(data: CardData, configured: boolean) {
   const group = NODE_KIND_META[data.kind].label;
   return !configured && data.label === group
     ? `New ${group === "LLM" ? group : group.toLowerCase()}`
     : data.label.trim() || kindName(data.componentKind);
 }
 
-export function cardDescription(data: CardData, result: NodeResult | undefined) {
-  const label = cardName(data, !!result?.service);
+export function cardDescription(data: CardData, card: CardTraffic | undefined) {
+  const label = cardName(data, !!card?.configured);
   const kind = kindName(data.componentKind);
   const name = label === kind ? kind : `${label}, ${kind}`;
-  if (!result?.service) return `${name}, no service yet`;
-  const usage = result.percent === null ? "" : `, ${formatPercent(result.percent).replace("<", "less than ").replace("%", " percent")} full`;
-  const amount = result.cost < 10 && !Number.isInteger(result.cost) ? formatUSD(result.cost).slice(1) : formatCount(result.cost);
-  return `${name}, ${result.status === "calm" ? "within limit" : statusLabels[result.status].toLowerCase()}${usage}, ${amount} ${amount === "1" ? "dollar" : "dollars"} a month`;
+  if (!card?.configured) return `${name}, no service yet`;
+  const { flow, message, status, cost, idle } = card;
+  const words = [name];
+  if (message) words.push(message.toLowerCase());
+  else if (flow) {
+    if (!idle) {
+      words.push(status === "calm" ? "within limit" : statusLabels[status].toLowerCase());
+      if (flow.percent !== null) words.push(formatPercent(flow.percent).replace("<", "less than ").replace("%", " percent") + " full");
+    }
+    words.push(rateWords(flow.peak.total) + " at peak");
+  }
+  if (cost) {
+    const amount = !Number.isInteger(cost.value) ? formatUSD(cost.value).slice(1) : formatCount(cost.value);
+    words.push(`${amount} ${amount === "1" ? "dollar" : "dollars"} a month`);
+    if (cost.units > 1) words.push(`${cost.units} units`);
+  }
+  return words.join(", ");
+}
+
+// Measure in card pixels, independent of the viewport transform and font loading.
+function Rate({ rate }: { rate: number }) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const text = rateLabel(rate);
+  useLayoutEffect(() => {
+    const el = slot.current!;
+    const observer = new ResizeObserver(() => {
+      el.textContent = text;
+      if (el.scrollWidth > el.clientWidth) el.textContent = "";
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return <span ref={slot} className="h-4 min-w-0 flex-1 overflow-hidden text-xs font-normal text-muted" />;
 }
 
 export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowNode>) {
@@ -49,18 +80,19 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
   const size = cardSize(zoom);
   const { width, height, gap, padding, text, small } = size;
   const statusText = small ? "text-xs font-semibold" : "text-strong";
-  const cost = useCost();
-  const result = cost.nodes.find(n => n.nodeId === id);
-  const status = result?.service ? result.status : "unconfigured";
+  const card = useTraffic().cards.get(id);
+  const status = card?.configured ? card.status : "unconfigured";
+  const flow = card?.flow;
+  const cost = card?.cost;
   const border = selected ? 2.5 : status === "over" ? 2 : 1.5;
   const color = selected ? "text-ink" : status === "over" ? "text-status-over" : "text-control";
-  const name = cardName(data, !!result?.service);
+  const name = cardName(data, !!card?.configured);
   return (
     <div
       data-testid="canvas-card"
       data-kind={data.kind}
       data-status={status}
-      data-bottleneck={(cost.alert && cost.bottleneck?.nodeId === id) || undefined}
+      data-bottleneck={(card?.first && status === "over") || undefined}
       aria-hidden
       className={`pointer-events-auto relative origin-top-left rounded bg-surface ${color}`}
       style={{ width, height, transform: `scale(${1 / zoom})` }}
@@ -69,20 +101,34 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
         <KindIcon kind={data.componentKind} />
         <div className={`flex flex-col text-ink ${small ? "" : "gap-px"}`} style={{ width: text }}>
           <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card leading-[1.125rem]"}`}>{name}</p>
-          {!result?.service ? (
+          {!card?.configured ? (
             <p data-row="status" className="text-xs text-muted">No service yet</p>
-          ) : result.percent !== null && (
-            <p data-row="status" className={`flex items-center gap-[5px] ${statusText} tabular-nums ${result.status === "calm" ? "text-ink" : STATUS_STYLE[result.status].text}`}>
-              {status === "warn" && <TriangleIcon size={13} />}
-              {status === "over" && <OverIcon size={13} />}
-              {formatPercent(result.percent)}
+          ) : card.message ? (
+            <p data-row="status" className="flex items-center gap-[5px] text-xs font-semibold">
+              <TriangleIcon size={13} />{card.message}
+            </p>
+          ) : flow && (
+            <p data-row="status" className={`flex items-center gap-[5px] overflow-hidden whitespace-nowrap ${statusText} tabular-nums ${card.status === "calm" ? "text-ink" : STATUS_STYLE[card.status].text}`}>
+              {!card.idle && flow.percent !== null && (
+                <span className="flex shrink-0 items-center gap-[5px]">
+                  {status === "warn" && <TriangleIcon size={13} />}
+                  {status === "over" && <OverIcon size={13} />}
+                  {formatPercent(flow.percent)}
+                </span>
+              )}{" "}
+              <Rate rate={flow.peak.total} />
             </p>
           )}
-          {!small && result?.service && (
-            <p data-row="cost" data-testid="node-cost" className="text-xs tabular-nums text-muted"><Cost amount={result.cost} card /></p>
+          {!small && card?.configured && cost && (
+            <p data-row="cost" data-testid="node-cost" className="overflow-hidden whitespace-nowrap text-xs tabular-nums text-muted"
+              title={cost.units > 1 ? `${formatUSD(cost.value)} · ${formatCount(cost.units)} units` : undefined}>
+              <Cost amount={cost.units > 1 && cost.value >= 10_000 ? Math.round(cost.value) : cost.value} card />{cost.units > 1 && ` · ${cost.units >= 1000 ? formatShortCount(cost.units) : cost.units} units`}
+            </p>
           )}
         </div>
-        {result?.service && result.percent !== null && <Gauge size={size} percent={result.percent} status={result.status} border={border} />}
+        {card?.configured && (card.message || flow?.limit) && (
+          <Gauge size={size} percent={card.message ? 0 : flow?.percent ?? 0} status={card.status} border={border} />
+        )}
         <svg className="pointer-events-none absolute inset-0" width={width} height={height} fill="none">
           <rect x={border / 2} y={border / 2} width={width - border} height={height - border} rx={4 - border / 2} stroke="currentColor" strokeWidth={border} />
         </svg>

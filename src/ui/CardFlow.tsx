@@ -10,7 +10,7 @@ import type { FlowNode } from "./flowMapping";
 import { FitIcon } from "./icons";
 import { kindName } from "./nodes/KindIcon";
 import { CardTooltip } from "./nodes/CardTooltip";
-import { useCost } from "./cost";
+import { useTraffic } from "./traffic";
 import { cardDescription, nodeTypes } from "./nodes/ShapeNode";
 
 // React Flow measures handles at their outer rims. Draw to the centers instead,
@@ -35,17 +35,17 @@ function CardEdge(props: EdgeProps) {
 const edgeTypes = { smoothstep: CardEdge };
 
 function GaugeHint() {
-  // Controls end at 95px. Leave an 8px gap, 23.5rem for the text and 1.5rem on the right.
+  // Controls end at 95px. Leave an 8px gap, 28rem for the text and 1.5rem on the right.
   return (
-    <p className="pointer-events-none absolute right-6 bottom-[21px] z-5 hidden w-max bg-canvas whitespace-nowrap text-xs text-muted @min-[calc(103px+25rem)]:block">
-      The bar on each card shows how full it is. The line across it is the limit.
+    <p className="pointer-events-none absolute right-6 bottom-[21px] z-5 hidden w-max bg-canvas whitespace-nowrap text-xs text-muted @min-[calc(103px+29.5rem)]:block">
+      Each card shows how full a part is and the requests per second it receives at peak.
     </p>
   );
 }
 
-type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[]; bannerBottom?: number };
+type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[] };
 
-export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) {
+export function CardFlow({ nodes, fitView, ...props }: Props) {
   const zoom = useViewportStore(s => s.transform[2]);
   const width = useViewportStore(s => s.width);
   const height = useViewportStore(s => s.height);
@@ -90,12 +90,11 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
     if (zoom < minZoom) void zoomTo(minZoom);
   }, [minZoom, zoom, zoomTo]);
 
-  const fitted = useMemo(() => fitCards(points, width, height, minZoom, bannerBottom),
-    [points, width, height, bannerBottom, minZoom]);
+  const fitted = useMemo(() => fitCards(points, width, height, minZoom),
+    [points, width, height, minZoom]);
   const fit = () => fitted && void setViewport(fitted);
 
-  const cost = useCost();
-  const results = useMemo(() => new Map(cost.nodes.map(n => [n.nodeId, n])), [cost]);
+  const { cards: results } = useTraffic();
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
   const displayed = useMemo(() => {
@@ -154,7 +153,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
           <FitIcon />
         </ControlButton>
       </Controls>
-      {cost.nodes.some(n => n.service && n.percent !== null) && <GaugeHint />}
+      {Array.from(results.values()).some(n => n.configured) && <GaugeHint />}
     </ReactFlow>
   );
 }

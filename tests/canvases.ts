@@ -69,3 +69,31 @@ export function oldAtSize(bytes: number) {
   if (size() !== bytes) throw new Error("Invalid boundary fixture");
   return project;
 }
+
+export const source = { id: "input", kind: "frontend" as const, label: "Input", service: null, plan: "free" as const, x: 420, y: 350 };
+export const feed = (target: string) => ({ id: "to-" + target, source: source.id, target });
+
+export const nineParts = {
+  ...defaults,
+  workload: { ...defaults.workload, dau: 1_000_000 },
+  nodes: ([
+    ["frontend", "frontend", "Frontend", 0, 0, 1, undefined, 20],
+    ["gateway", "apiGateway", "API gateway", 1, 0, 2, 2000, 35],
+    ["balancer", "loadBalancer", "Load balancer", 2, 0, 2, 5000, 18],
+    ["server1", "server", "Server 1", 0, 1, 1, 800, 70],
+    ["server2", "server", "Server 2", 0, 2, 1, 800, 70],
+    ["cache", "cache", "Cache", 1, 1, 1, 10000, 50],
+    ["sql", "sql", "SQL database", 2, 1, 1, 500, 120],
+    ["queue", "queue", "Queue", 1, 2, 1, 1000, 10],
+    ["worker", "worker", "Worker", 2, 2, 2, 50, 25],
+  ] as const).map(([id, kind, label, col, row, units, capacity, price]) => ({
+    id, kind, label, x: 12 + col * 350, y: 100 + row * 190, units, capacity, price,
+    plan: "free" as const, service: null, ...(kind === "cache" && { hitRate: 0.8 }),
+  })),
+  edges: [
+    ["frontend", "gateway"], ["gateway", "balancer"], ["balancer", "server1"], ["balancer", "server2"],
+    ["server1", "cache"], ["server2", "cache"], ["cache", "sql"],
+    ["server1", "queue"], ["server2", "queue"], ["queue", "worker"],
+  ].map(([source, target]) => ({ id: source + "-" + target, source, target,
+    ...(target === "queue" && { calls: 0.05, carries: "writes" as const }) })),
+};

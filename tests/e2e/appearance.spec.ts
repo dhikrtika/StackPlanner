@@ -85,12 +85,12 @@ test("keyboard outlines are visible around complete controls", async ({ page }) 
   await page.goto("/app");
   await page.keyboard.press("Tab");
   const zoom = page.getByRole("button", { name: "Zoom In" });
-  const field = page.getByRole("textbox", { name: "Daily active users", exact: true });
+  const field = page.getByRole("textbox", { name: "Daily users", exact: true });
   const link = page.getByRole("link", { name: /React Flow/ });
-  for (const control of [page.getByRole("button", { name: "Share", exact: true }), page.getByLabel("req/user/day"), field, zoom, link]) {
+  for (const control of [page.getByRole("button", { name: "Share", exact: true }), page.getByLabel("Requests each"), field, zoom, link]) {
     await control.focus();
     await expect(control).toBeFocused();
-    const ring = control === field ? field.locator("..") : control;
+    const ring = control;
     expect.soft(await ring.evaluate(el => getComputedStyle(el).outline)).toBe("2px solid rgb(22, 32, 28)");
   }
   expect.soft(await link.evaluate(el => {
@@ -101,7 +101,7 @@ test("keyboard outlines are visible around complete controls", async ({ page }) 
       parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
   })).toBe(true);
   await field.focus();
-  expect.soft(await field.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("none");
+  expect.soft(await field.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("solid");
   await zoom.focus();
   expect.soft(await zoom.evaluate(el => Number(getComputedStyle(el).zIndex))).toBeGreaterThan(0);
   for (let i = 0; i < 6 && await zoom.isEnabled(); i++) await zoom.click();

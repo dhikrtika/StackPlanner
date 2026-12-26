@@ -4,11 +4,10 @@ import { ReactFlowProvider } from "@xyflow/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ShareProject } from "@/shared/types";
+import { TrafficContext, useCanvasTraffic } from "./traffic";
 import { Canvas } from "./Canvas";
-import { CostContext, useCanvasCost } from "./cost";
 import { NoticeBanner } from "./NoticeBanner";
 import { Palette } from "./Palette";
-import { BottleneckBanner } from "./panels/BottleneckBanner";
 import { Inspector } from "./panels/Inspector";
 import { SimulationBar } from "./panels/SimulationBar";
 import { ShareButton } from "./ShareButton";
@@ -33,11 +32,10 @@ export function Builder({ onShare }: { onShare: ShareProject }) {
 }
 
 function Workspace({ onShare }: { onShare: ShareProject }) {
-  const cost = useCanvasCost();
-  const [bannerBottom, setBannerBottom] = useState(0);
+  const traffic = useCanvasTraffic();
 
   return (
-    <CostContext.Provider value={cost}>
+    <TrafficContext.Provider value={traffic}>
       <div className="flex h-dvh flex-col">
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface px-4">
           <Link href="/" className="text-brand text-ink">
@@ -47,15 +45,14 @@ function Workspace({ onShare }: { onShare: ShareProject }) {
         </header>
         <NoticeBanner />
         <div className="flex min-h-0 flex-1">
-          <Palette bannerBottom={bannerBottom} />
+          <Palette />
           <main className="relative min-h-0 min-w-0 flex-1">
-            <Canvas bannerBottom={bannerBottom} />
-            <BottleneckBanner onResize={setBannerBottom} />
+            <Canvas />
           </main>
           <Inspector />
         </div>
         <SimulationBar />
       </div>
-    </CostContext.Provider>
+    </TrafficContext.Provider>
   );
 }

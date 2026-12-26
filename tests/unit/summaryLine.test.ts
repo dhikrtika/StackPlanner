@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CATALOG } from "@/core/catalog";
 import { computeNode, type Catalog, type PaidBilling } from "@/core/costEngine";
 import type { PlanChoice, Workload } from "@/shared/types";
-import { summaryLine } from "@/ui/cost";
+import { breakingPoint, summaryLine } from "@/ui/cost";
 
 const workload = (dau: number): Workload => ({ dau, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300, peakFactor: 5, readShare: 0.8 });
 
@@ -54,4 +54,11 @@ describe("the side panel's summary line", () => {
   ])("follows the billing data, not the service: %s", (_name, paid, expected) => {
     expect(textFor("vercel", "paid", 1_000, withBilling(paid))).toBe(expected);
   });
+});
+
+it("marks only rounded breaking points as approximate", () => {
+  expect(breakingPoint(1)).toBe("at 1 daily user");
+  expect(breakingPoint(1.04)).toBe("at about 1 daily user");
+  expect(breakingPoint(432000.00000000006)).toBe("at 432,000 daily users");
+  expect(breakingPoint(86400)).toBe("at about 86,000 daily users");
 });

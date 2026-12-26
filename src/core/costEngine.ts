@@ -1,4 +1,5 @@
 import type { NodeKind, PlanChoice, Workload } from "@/shared/types";
+import { exceeds } from "./trafficEngine";
 
 /** We treat every month as 30 days. */
 export const DAYS_PER_MONTH = 30;
@@ -82,7 +83,6 @@ export interface NodeInput {
 }
 
 export interface NodeResult {
-  nodeId: string;
   /** Null when no service is picked, or the id is no longer in the catalog. */
   service: ServiceDef | null;
   /** The plan we priced: "paid" when the service has no free plan. */
@@ -99,18 +99,6 @@ export interface NodeResult {
   breakingDau: number | null;
 }
 
-export interface ProjectResult {
-  nodes: NodeResult[];
-  total: number;
-  /** The node with the single highest percent (first one wins a tie), or null. */
-  bottleneck: NodeResult | null;
-  /** True when the bottleneck is at 70% or more, so it deserves the badge and banner. */
-  alert: boolean;
-  /** The node that breaks first as DAU grows (lowest breaking DAU), even at today's low traffic. */
-  firstToBreak: NodeResult | null;
-  breakingDau: number | null;
-}
-
 /** Monthly totals of each driver for a workload. */
 export function monthlyDrivers(w: Workload): Record<Driver, number> {
   const requests = w.dau * w.requestsPerUser * DAYS_PER_MONTH;
@@ -120,16 +108,22 @@ export function monthlyDrivers(w: Workload): Record<Driver, number> {
 
 export function statusFor(percent: number | null): Status {
   if (percent === null) return "none";
-  if (percent > OVER_AT * 100) return "over";
-  if (percent >= WARN_AT * 100) return "warn";
+  if (exceeds(percent, OVER_AT * 100)) return "over";
+  if (!exceeds(WARN_AT * 100, percent)) return "warn";
   return "calm";
+}
+
+function overage(usage: number, included: number) {
+  return exceeds(usage, included) ? usage - included : 0;
 }
 
 function paidMeterCost(billing: PaidBilling, usage: number): number {
   if (billing.type === "metered") {
-    return (Math.max(0, usage - billing.included) / billing.per) * billing.price;
+    return (overage(usage, billing.included) / billing.per) * billing.price;
   }
-  return Math.max(1, Math.ceil(usage / billing.per)) * billing.price;
+  const whole = Math.floor(usage / billing.per);
+  const instances = exceeds(usage, whole * billing.per) ? whole + 1 : whole;
+  return Math.max(1, instances) * billing.price;
 }
 
 /** True when using more of the meter can raise the bill; false when the base price covers any amount. */
@@ -153,10 +147,11 @@ const DRIVER_NAMES: Record<Driver, string> = {
 const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const amount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
 
-/** The usage chain in words, e.g. "5,000 DAU × 20 requests × 30 days × 0.000025 GB = 75 GB". */
-export function meterFormula(m: MeterDef, w: Workload, usage: number): string {
-  const steps = [`${count.format(w.dau)} DAU`];
-  if (m.driver === "requests") steps.push(`${count.format(w.requestsPerUser)} requests`);
+/** The usage chain in words, e.g. "5,000 daily users × 20 requests × 30 days × 0.000025 GB = 75 GB". */
+export function meterFormula(m: MeterDef, w: Workload, usage: number, dailyUse?: number): string {
+  const steps = dailyUse === undefined ? [`${count.format(w.dau)} daily users`] : [];
+  if (dailyUse !== undefined) steps.push(`${formatAmount(dailyUse)} ${m.driver === "requests" ? "requests" : "AI calls"}/day`);
+  else if (m.driver === "requests") steps.push(`${count.format(w.requestsPerUser)} requests`);
   else steps.push(`${count.format(w.aiCallsPerUser)} AI calls`);
   steps.push(`${DAYS_PER_MONTH} days`);
   if (m.driver === "tokensIn") steps.push(`${count.format(w.tokensIn)} ${DRIVER_NAMES.tokensIn}`);
@@ -192,7 +187,7 @@ export function formatAmount(value: number): string {
 /** Paid plan's monthly cost for a set of meter costs. */
 function paidTotal(service: ServiceDef, meterCosts: number[]): number {
   const usage = meterCosts.reduce((sum, c) => sum + c, 0);
-  return service.paidPlan.basePrice + Math.max(0, usage - (service.paidPlan.credit ?? 0));
+  return service.paidPlan.basePrice + overage(usage, service.paidPlan.credit ?? 0);
 }
 
 export function findService(catalog: Catalog, id: string | null): ServiceDef | null {
@@ -200,11 +195,11 @@ export function findService(catalog: Catalog, id: string | null): ServiceDef | n
   return catalog.find((s) => s.id === id) ?? null;
 }
 
-export function computeNode(node: NodeInput, workload: Workload, catalog: Catalog): NodeResult {
+/** Routed daily use replaces the per-user estimate. The traffic graph owns its breaking point. */
+export function computeNode(node: NodeInput, workload: Workload, catalog: Catalog, dailyUse?: number): NodeResult {
   const service = findService(catalog, node.service);
   if (!service) {
     return {
-      nodeId: node.id,
       service: null,
       plan: node.plan,
       meters: [],
@@ -217,7 +212,8 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   }
 
   const plan: PlanChoice = service.freePlan === undefined ? "paid" : node.plan;
-  const drivers = monthlyDrivers(workload);
+  const drivers = monthlyDrivers(dailyUse === undefined ? workload
+    : { ...workload, dau: 1, requestsPerUser: dailyUse, aiCallsPerUser: dailyUse });
 
   const meters: MeterResult[] = service.meters.map((m) => {
     const driverTotal = drivers[m.driver];
@@ -233,7 +229,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
       limit,
       percent: limit === null ? null : (usage / limit) * 100,
       paidCost: paidMeterCost(m.paid, usage),
-      formula: meterFormula(m, workload, usage),
+      formula: meterFormula(m, workload, usage, dailyUse),
       assumption: m.assumption,
     };
   });
@@ -254,29 +250,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const limitingDef = service.meters.find((m) => m.id === limitingMeter?.id);
   const usagePerUser = limitingDef ? perUser[limitingDef.driver] * limitingDef.perDriver : 0;
   const breakingDau =
-    limitingMeter?.limit != null && usagePerUser > 0 ? limitingMeter.limit / usagePerUser : null;
+    dailyUse === undefined && limitingMeter?.limit != null && usagePerUser > 0 ? limitingMeter.limit / usagePerUser : null;
 
-  return { nodeId: node.id, service, plan, meters, percent, limitingMeter, status, cost, breakingDau };
-}
-
-export function computeProject(nodes: readonly NodeInput[], workload: Workload, catalog: Catalog): ProjectResult {
-  const results = nodes.map((n) => computeNode(n, workload, catalog));
-  let bottleneck: NodeResult | null = null;
-  for (const r of results) {
-    if (r.percent === null || r.percent <= 0) continue;
-    if (!bottleneck || r.percent > (bottleneck.percent ?? -1)) bottleneck = r;
-  }
-  let firstToBreak: NodeResult | null = null;
-  for (const r of results) {
-    if (r.breakingDau === null) continue;
-    if (!firstToBreak || r.breakingDau < (firstToBreak.breakingDau ?? Infinity)) firstToBreak = r;
-  }
-  return {
-    nodes: results,
-    total: results.reduce((sum, r) => sum + r.cost, 0),
-    bottleneck,
-    alert: bottleneck !== null && bottleneck.status !== "calm",
-    firstToBreak,
-    breakingDau: firstToBreak?.breakingDau ?? null,
-  };
+  return { service, plan, meters, percent, limitingMeter, status, cost, breakingDau };
 }

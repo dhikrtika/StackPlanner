@@ -110,19 +110,6 @@ export const InfoIcon = (p: IconProps) => (
   </Icon>
 );
 
-export const PencilIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-  </Icon>
-);
-
-export const UsersIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="9" cy="8" r="4" />
-    <path d="M2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M22 21a7 7 0 0 0-4-6.3" />
-  </Icon>
-);
-
 export const ExternalIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />

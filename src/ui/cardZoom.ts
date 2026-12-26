@@ -24,9 +24,9 @@ export function minimumZoom(points: Point[]) {
   return required > BREAKPOINT ? required : MIN_ZOOM;
 }
 
-export function fitCards(points: Point[], width: number, height: number, minimum: number, bannerBottom = 0) {
+export function fitCards(points: Point[], width: number, height: number, minimum: number) {
   if (!points.length) return null;
-  const availableHeight = height - bannerBottom - CONTROLS_HEIGHT;
+  const availableHeight = height - CONTROLS_HEIGHT;
   const xs = points.map(p => p.x);
   const ys = points.map(p => p.y);
   const left = Math.min(...xs);
@@ -47,5 +47,5 @@ export function fitCards(points: Point[], width: number, height: number, minimum
   const { width: w, height: h } = cardSize(zoom);
   const marginX = (width - w - dx * zoom) / 2;
   const marginY = Math.max(0, (availableHeight - h - dy * zoom) / 2);
-  return { x: marginX - left * zoom, y: bannerBottom + marginY - top * zoom, zoom };
+  return { x: marginX - left * zoom, y: marginY - top * zoom, zoom };
 }

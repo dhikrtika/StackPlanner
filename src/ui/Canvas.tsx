@@ -16,14 +16,14 @@ function isNodeKind(value: string): value is NodeKind {
   return (NODE_KINDS as readonly string[]).includes(value);
 }
 
-export function Canvas({ bannerBottom }: { bannerBottom: number }) {
+export function Canvas() {
   const nodes = useCanvas((s) => s.nodes);
   const edges = useCanvas((s) => s.edges);
   const isHydrated = useCanvas((s) => s.isHydrated);
   const onNodesChange = useCanvas((s) => s.onNodesChange);
   const onEdgesChange = useCanvas((s) => s.onEdgesChange);
   const onConnect = useCanvas((s) => s.onConnect);
-  const addNode = useAddNode(bannerBottom);
+  const addNode = useAddNode();
   const { screenToFlowPosition } = useReactFlow();
   const styledEdges = useMemo(() => styleEdges(edges), [edges]);
 
@@ -42,7 +42,6 @@ export function Canvas({ bannerBottom }: { bannerBottom: number }) {
   return (
     <div className="relative h-full w-full" data-testid="canvas">
       <CardFlow
-        bannerBottom={bannerBottom}
         nodes={nodes}
         edges={styledEdges}
         nodeDragThreshold={0}

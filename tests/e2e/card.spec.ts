@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { defaults, full, kinds } from "../canvases";
+import { feed, source, defaults, full, kinds } from "../canvases";
 
 const cases = [
   [0, "calm", 0, 0], [1, "calm", 1, 3.5], [50, "calm", 50, 27],
@@ -16,9 +16,9 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     const node = { id: "a", x: 50, y: 100, label: "Main", plan: "free",
       ...(usage === null ? { kind: "llm", service: "gemini-flash" } : { kind: "server", service: "render" }) };
     const workload = { ...defaults.workload, requestsPerUser: 1, dau: (usage ?? 1) * 1728 };
-    await page.evaluate(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [node], edges: [], workload });
+    await page.evaluate(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [node, source], edges: [feed("a")], workload });
     await page.goto("/app");
-    const card = page.getByTestId("canvas-card");
+    const card = page.getByTestId("canvas-card").first();
     await expect(card).toHaveAttribute("data-status", state);
     await card.hover();
     const copy = state === "warn" ? "Near limit" : state === "over" ? "Over limit" : "OK";
@@ -32,18 +32,18 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     expect([icon.x - box.x, icon.y - box.y, icon.width, icon.height]).toEqual([11, 24.5, 36, 28]);
     const outline = card.locator("svg[width='188'] rect");
     await expect(outline).toHaveAttribute("stroke-width", state === "over" ? "2" : "1.5");
-    await expect(card.locator("[data-row]")).toHaveCount(shown === null ? 2 : 3);
+    await expect(card.locator("[data-row]")).toHaveCount(3);
     for (const row of await card.locator("[data-row]").all()) {
       expect((await row.boundingBox())!.x - box.x).toBe(56);
     }
     const gauge = card.getByTestId("gauge");
     const status = card.locator('[data-row="status"]');
     await expect(gauge).toHaveCount(shown === null ? 0 : 1);
-    await expect(status).toHaveCount(shown === null ? 0 : 1);
+    await expect(status).toHaveCount(1);
     if (shown === null) continue;
     const radius = state === "over" ? 2 : 2.5;
     await expect(gauge).toHaveCSS("clip-path", `inset(${4 - radius}px 0px round 0px ${radius}px ${radius}px 0px)`);
-    await expect(status).toHaveText(shown + "%");
+    await expect(status).toHaveText(usage === 0 ? "0/s" : shown + "% " + (usage! < 10 ? "<1" : Math.round(usage! / 10)) + "/s");
     await expect(status.locator("svg")).toHaveCount(state === "calm" ? 0 : 1);
     if (state !== "calm") await expect(status.locator("svg > :first-child")).toHaveJSProperty("localName", state === "warn" ? "path" : "circle");
     const line = gauge.getByTestId("limit");
@@ -62,13 +62,15 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await expect(outline).toHaveAttribute("stroke-width", "2.5");
     await expect(gauge).toHaveCSS("clip-path", "inset(2.5px 0px round 0px 1.5px 1.5px 0px)");
     await expect(outline).toHaveCSS("stroke", "rgb(22, 32, 28)");
-    await expect(page.getByTestId("inspector").getByText(shown + "%", { exact: true })).toBeVisible();
+    const percentages = page.getByTestId("inspector").getByText(shown + "%", { exact: true });
+    await expect(percentages).toHaveCount(usage === 0 ? 1 : 2);
+    for (const percentage of await percentages.all()) await expect(percentage).toBeVisible();
     expect(await card.boundingBox()).toEqual(box);
   }
 });
 
 test("saved kinds have distinct drawings and long names stay within two lines", async ({ page }) => {
-  const nodes = full.nodes.map((n, i) => ({ ...n, x: i % 4 * 210, y: Math.floor(i / 4) * 110,
+  const nodes = full.nodes.map((n, i) => ({ id: n.id, kind: n.kind, service: n.service, plan: n.plan, x: i % 4 * 210, y: Math.floor(i / 4) * 110,
     label: ["Long name ".repeat(6), "W".repeat(60)][i] ?? n.label }));
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...full, nodes });
   await page.goto("/app");
@@ -148,9 +150,9 @@ test("the largest saved workload leaves room between text and gauge", async ({ p
     { id: "a", x: 40, y: 100, label: "API", kind: "serverless", service: "vercel-functions", plan: "free" },
     { id: "b", x: 40, y: 200, label: "AI", kind: "llm", service: "gemini-flash", plan: "paid" },
   ];
-  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, workload, nodes, edges: [] });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, workload, nodes: [...nodes, source], edges: nodes.map(n => feed(n.id)) });
   await page.goto("/app");
-  await expect(page.locator('[data-row="status"]')).toHaveText("3000000000%");
+  await expect(page.locator('[data-row="status"]').first()).toHaveText("3B% 57.9M/s");
   await expect(page.getByTestId("node-cost").last()).toHaveText("$54T");
   for (const row of await page.locator("[data-row]").all()) {
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth === 114)).toBe(true);
@@ -158,13 +160,13 @@ test("the largest saved workload leaves room between text and gauge", async ({ p
 });
 
 test("selection preserves gauge colors, divider and ink for OK usage", async ({ page }) => {
-  const nodes = [0, 1, 2].map(i => ({ id: String(i), label: "Main", x: 40, y: 50 + i * 105,
+  const nodes = [0, 1, 2].map(i => ({ id: String(i), label: "Main", x: 340, y: 50 + i * 105,
     kind: ["sql", "server", "serverless"][i], service: ["supabase", "render", "vercel-functions"][i], plan: "free" }));
   const workload = { ...defaults.workload, dau: 3800 };
-  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [...nodes, { ...source, x: 30, y: 155 }], edges: nodes.map(n => feed(n.id)), workload });
   await page.goto("/app");
-  await expect(page.getByTestId("canvas-card")).toHaveCount(3);
-  for (const card of await page.getByTestId("canvas-card").all()) {
+  await expect(page.getByTestId("canvas-card")).toHaveCount(4);
+  for (const card of await page.locator('[data-testid="canvas-card"]:not([data-kind="frontend"])').all()) {
     const level = card.getByTestId("level");
     const color = await level.evaluate(el => getComputedStyle(el).backgroundColor);
     await card.click();
@@ -178,15 +180,15 @@ test("selection preserves gauge colors, divider and ink for OK usage", async ({ 
 });
 
 for (const label of ["", "   ", "\u202eMain"]) {
-  test(`strip and card isolate or replace label ${JSON.stringify(label)}`, async ({ page }) => {
+  test(`summary and card isolate or replace label ${JSON.stringify(label)}`, async ({ page }) => {
     const nodes = [{ id: "a", x: 50, y: 100, label, plan: "free", kind: "sql", service: "supabase" }];
     const workload = { ...defaults.workload, dau: 5000 };
-    await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
+    await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [...nodes, source], edges: nodes.map(n => feed(n.id)), workload });
     await page.goto("/app");
-    const node = page.locator(".react-flow__node");
+    const node = page.locator('.react-flow__node[data-id="a"]');
     await expect(node.locator('[data-row="name"]')).toHaveText(label.trim() || "SQL");
-    await expect(node).toHaveAccessibleName((label.trim() ? label + ", " : "") + "SQL, over limit, 120 percent full, 25 dollars a month");
-    await expect(page.getByTestId("bottleneck-banner").locator("bdi")).toHaveText(label.trim() || "SQL");
+    await expect(node).toHaveAccessibleName((label.trim() ? label + ", " : "") + "SQL, over limit, 120 percent full, 6 requests per second at peak, 25 dollars a month");
+    await expect(page.getByTestId("inspector").locator("li bdi").first()).toHaveText(label.trim() || "SQL");
     await node.hover();
     await expect(page.getByRole("tooltip").locator("div").first()).toHaveText("SQL · Supabase, Free");
     if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/name-" + label.length + ".png" });
@@ -200,22 +202,23 @@ test("Pages Free shows usage without a percentage", async ({ page }) => {
   await card.click();
   await page.getByRole("combobox", { name: "Service" }).selectOption("cloudflare-pages");
   await expect(card).toHaveAttribute("data-status", "none");
-  await expect(card.locator('[data-row="status"], [data-testid="gauge"]')).toHaveCount(0);
-  await expect(page.getByText("The bar on each card", { exact: false })).toBeHidden();
+  await expect(card.getByTestId("gauge")).toHaveCount(0);
+  await expect(card.locator('[data-row="status"]')).toHaveText("1/s");
+  await expect(page.getByText("Each card shows how full", { exact: false })).toBeVisible();
   await expect(card.getByTestId("node-cost")).toHaveText("$0");
-  await expect(page.locator(".react-flow__node")).toHaveAccessibleName("Frontend, no limit, 0 dollars a month");
+  await expect(page.locator(".react-flow__node")).toHaveAccessibleName("Frontend, no limit, 1 request per second at peak, 0 dollars a month");
   await expect(page.getByTestId("inspector")).not.toContainText("0%");
   await card.hover();
-  await expect(page.getByRole("tooltip").locator("div")).toHaveText(["Frontend · Cloudflare Pages, Free", "No limit"]);
+  await expect(page.getByRole("tooltip").locator("div")).toHaveText(["Frontend · Cloudflare Pages, Free", "No limit", "Receives 1 request per second at peak."]);
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/pages.png" });
 });
 
 test("the smallest level clears the inside border even when selected", async ({ page }) => {
   const nodes = [{ id: "a", x: 50, y: 100, label: "Main", plan: "free", kind: "server", service: "render" }];
   const workload = { ...defaults.workload, requestsPerUser: 1, dau: 1728 };
-  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes, edges: [], workload });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...defaults, nodes: [...nodes, source], edges: nodes.map(n => feed(n.id)), workload });
   await page.goto("/app");
-  const card = page.getByTestId("canvas-card");
+  const card = page.getByTestId("canvas-card").first();
   await card.click();
   const box = (await card.boundingBox())!;
   const fill = (await card.getByTestId("level").boundingBox())!;

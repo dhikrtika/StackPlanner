@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { CATALOG } from "@/core/catalog";
 import {
   computeNode,
-  computeProject,
   formatQuantity,
   monthlyDrivers,
   statusFor,
   type Catalog,
   type NodeInput,
 } from "@/core/costEngine";
+import { emptyProject, kindForService } from "@/core/project";
+import { computeTrafficProject } from "@/core/trafficProject";
 import type { Workload } from "@/shared/types";
 
 /**
@@ -149,11 +150,17 @@ const workload = (dau: number): Workload => ({
   readShare: 0.8,
 });
 
-const byId = (result: ReturnType<typeof computeProject>, id: string) => {
-  const node = result.nodes.find((n) => n.nodeId === id);
-  if (!node) throw new Error(`no node ${id}`);
-  return node;
-};
+function routed(inputs: NodeInput[], dau: number, catalog = SAMPLE_CATALOG) {
+  const nodes = inputs.map(n => ({
+    ...n, label: n.id, x: 0, y: 0, kind: kindForService(catalog.find(s => s.id === n.service)!.kind, n.service),
+  }));
+  const edges = nodes.slice(1).map(n => ({ id: n.id, source: nodes[0].id, target: n.id }));
+  const { result, errors } = computeTrafficProject({ ...emptyProject(), nodes, edges, workload: workload(dau) }, catalog);
+  if (!result) throw Error(errors.join(", "));
+  return result;
+}
+
+const byId = (result: ReturnType<typeof routed>, id: string) => result.nodes[id]!;
 
 describe("monthly traffic", () => {
   it("turns DAU and the four assumptions into monthly totals (30-day month)", () => {
@@ -167,10 +174,10 @@ describe("monthly traffic", () => {
 });
 
 describe("Study buddy at 5,000 DAU", () => {
-  const result = computeProject(STUDY_BUDDY, workload(5_000), SAMPLE_CATALOG);
+  const result = routed(STUDY_BUDDY, 5_000);
 
   it("costs $66.40 a month", () => {
-    expect(result.total).toBeCloseTo(66.4, 6);
+    expect(result.totalCost).toBeCloseTo(66.4, 6);
   });
 
   it("gives each node the sample's percent, status and cost", () => {
@@ -179,53 +186,53 @@ describe("Study buddy at 5,000 DAU", () => {
       return [id, n.percent === null ? null : Math.round(n.percent), n.status, Number(n.cost.toFixed(2))];
     });
     expect(rows).toEqual([
-      ["web", 34, "calm", 0],
-      ["api", 82, "warn", 0],
+      ["web", 34, "ok", 0],
+      ["api", 82, "near", 0],
       ["db", 134, "over", 25],
-      ["cache", 41, "calm", 0],
+      ["cache", 41, "ok", 0],
       ["ai", null, "none", 41.4],
     ]);
   });
 
   it("names the database as the bottleneck, breaking at about 3,700 DAU", () => {
-    expect(result.bottleneck?.nodeId).toBe("db");
-    expect(result.alert).toBe(true);
-    expect(result.firstToBreak?.nodeId).toBe("db");
-    expect(result.breakingDau).toBeCloseTo(5_000 / 1.34, 6);
-    expect(Math.round(result.breakingDau! / 100) * 100).toBe(3_700);
+    expect(result.targets.fullest?.id).toBe("db");
+    expect(result.targets.fullest?.pass).toBe(false);
+    expect(result.firstToBreak?.id).toBe("db");
+    expect(result.firstToBreak?.breaksAt).toBeCloseTo(5_000 / 1.34, 6);
+    expect(Math.round(result.firstToBreak!.breaksAt / 100) * 100).toBe(3_700);
   });
 });
 
 describe("Study buddy at 200 DAU", () => {
-  const result = computeProject(STUDY_BUDDY, workload(200), SAMPLE_CATALOG);
+  const result = routed(STUDY_BUDDY, 200);
 
   it("costs $1.66, all of it AI", () => {
-    expect(result.total.toFixed(2)).toBe("1.66");
-    expect(byId(result, "ai").cost).toBeCloseTo(result.total, 9);
+    expect(result.totalCost.toFixed(2)).toBe("1.66");
+    expect(byId(result, "ai").cost).toBeCloseTo(result.totalCost, 9);
   });
 
   it("raises no alert, but still knows the database breaks first", () => {
-    expect(result.alert).toBe(false);
-    expect(result.firstToBreak?.nodeId).toBe("db");
-    expect(result.breakingDau).toBeCloseTo(5_000 / 1.34, 6);
+    expect(result.targets.fullest?.pass).toBe(true);
+    expect(result.firstToBreak?.id).toBe("db");
+    expect(result.firstToBreak?.breaksAt).toBeCloseTo(5_000 / 1.34, 6);
   });
 
   it("keeps every capped node calm", () => {
-    const statuses = result.nodes.filter((n) => n.percent !== null).map((n) => n.status);
-    expect(statuses).toEqual(["calm", "calm", "calm", "calm"]);
+    const statuses = Object.values(result.nodes).filter(n => n!.percent !== null).map(n => n!.status);
+    expect(statuses).toEqual(["ok", "ok", "ok", "ok"]);
   });
 });
 
 describe("Study buddy at 100,000 DAU", () => {
-  const result = computeProject(STUDY_BUDDY, workload(100_000), SAMPLE_CATALOG);
+  const result = routed(STUDY_BUDDY, 100_000);
 
   it("costs about $1,240 a month", () => {
-    expect(Math.abs(result.total - 1_240)).toBeLessThan(1_240 * 0.01);
+    expect(Math.abs(result.totalCost - 1_240)).toBeLessThan(1_240 * 0.01);
   });
 
   it("puts the API, database and cache over their free tier, with the database still the bottleneck", () => {
     for (const id of ["api", "db", "cache"]) expect(byId(result, id).status).toBe("over");
-    expect(result.bottleneck?.nodeId).toBe("db");
+    expect(result.targets.fullest?.id).toBe("db");
   });
 
   it("prices over-limit free nodes at what their paid plan would cost", () => {
@@ -262,11 +269,11 @@ describe("edge cases", () => {
   });
 
   it("works at 0 DAU: no cost, but the breaking point is still known", () => {
-    const result = computeProject(STUDY_BUDDY, workload(0), SAMPLE_CATALOG);
-    expect(result.total).toBe(0);
-    expect(result.bottleneck).toBeNull();
-    expect(result.firstToBreak?.nodeId).toBe("db");
-    expect(result.breakingDau).toBeCloseTo(5_000 / 1.34, 6);
+    const result = routed(STUDY_BUDDY, 0);
+    expect(result.totalCost).toBe(0);
+    expect(Object.values(result.nodes).every(n => !n!.percent)).toBe(true);
+    expect(result.firstToBreak?.id).toBe("db");
+    expect(result.firstToBreak?.breaksAt).toBeCloseTo(5_000 / 1.34, 6);
   });
 
   it("the first node wins a tie for bottleneck", () => {
@@ -274,18 +281,19 @@ describe("edge cases", () => {
       { id: "a", service: "postgres", plan: "free" },
       { id: "b", service: "postgres", plan: "free" },
     ];
-    expect(computeProject(twins, workload(5_000), SAMPLE_CATALOG).bottleneck?.nodeId).toBe("a");
+    expect(routed([STUDY_BUDDY[0], ...twins], 5_000).firstToBreak?.id).toBe("a");
   });
 
   it("explains a meter as a chain from DAU to usage", () => {
     const n = computeNode({ id: "db", service: "postgres", plan: "free" }, workload(5_000), SAMPLE_CATALOG);
-    expect(n.meters[0].formula).toBe("5,000 DAU × 20 requests × 30 days × 0.000223 MB = 670 MB");
+    expect(n.meters[0].formula).toBe("5,000 daily users × 20 requests × 30 days × 0.000223 MB = 670 MB");
   });
 
   it.each([
     [null, "none"],
     [0, "calm"],
     [69.9, "calm"],
+    [70 - 1e-10, "warn"],
     [70, "warn"],
     [100, "warn"],
     [100.1, "over"],
@@ -311,8 +319,8 @@ describe("real catalog", () => {
   it("gives every node of the sample stack a finite, non-negative cost from 100 to 1M DAU", () => {
     const stack: NodeInput[] = CATALOG.map((s) => ({ id: s.id, service: s.id, plan: "free" }));
     for (const dau of [100, 5_000, 1_000_000]) {
-      for (const n of computeProject(stack, workload(dau), CATALOG).nodes) {
-        expect(Number.isFinite(n.cost) && n.cost >= 0).toBe(true);
+      for (const n of Object.values(routed(stack, dau, CATALOG).nodes)) {
+        expect(Number.isFinite(n!.cost) && n!.cost >= 0).toBe(true);
       }
     }
   });
@@ -345,4 +353,23 @@ it("keeps unlimited Pages usage uncapped even on Free", () => {
   expect(result).toMatchObject({ percent: null, status: "none", limitingMeter: null, breakingDau: null, cost: 0 });
   expect(result.meters[0]).toMatchObject({ limit: null, percent: null });
   expect(result.meters[0].usage).toBeGreaterThan(0);
+});
+
+it.each([
+  ["api-host", 486, 14],
+  ["postgres", 8000, 0],
+] as const)("ignores rounding noise but charges real excess for %s", (service, limit, expected) => {
+  const meter = SAMPLE_CATALOG.find(s => s.id === service)!.meters[0];
+  const cost = (usage: number) => computeNode({ id: "s", service, plan: "paid" }, workload(1),
+    SAMPLE_CATALOG, usage / meter.perDriver / 30).meters[0].paidCost;
+  expect(cost(limit * (1 + 1e-10))).toBe(expected);
+  expect(cost(limit + 1)).toBeGreaterThan(expected);
+});
+
+it("uses the same boundary for a paid usage credit", () => {
+  const cost = (usage: number) => computeNode({ id: "s", service: "vercel-functions", plan: "paid" },
+    workload(1), CATALOG, usage / 30).cost;
+  const included = 20 / 0.6 * 1_000_000;
+  expect(cost(included * (1 + 1e-10))).toBe(20);
+  expect(cost(included + 1)).toBeGreaterThan(20);
 });

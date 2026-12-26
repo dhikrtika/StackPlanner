@@ -48,7 +48,6 @@ body {
   }
 }
 
-.dau-field:has(:focus-visible),
 body :focus-visible,
 body .react-flow .selectable:focus-visible,
 body .react-flow :focus-visible {
@@ -56,7 +55,6 @@ body .react-flow :focus-visible {
   outline-offset: 2px;
 }
 
-.dau-field input:focus-visible,
 body .react-flow .react-flow__edge.selectable:focus-visible {
   outline: none;
 }
@@ -109,35 +107,41 @@ body .react-flow .react-flow__attribution a:focus-visible {
   @apply bg-surface text-xs text-muted;
 }
 
-/* DAU slider: the track and fill are drawn behind; the native input only shows its thumb. */
+/* The 44px thumb has an 18px visible circle centred on the track. */
 .dau-slider {
   appearance: none;
   background: transparent;
   margin: 0;
   cursor: pointer;
 }
-.dau-slider::-webkit-slider-runnable-track {
-  height: 20px;
-  background: transparent;
+.dau-slider:focus-visible {
+  outline: none;
+}
+svg:has(+ .dau-slider:focus-visible) {
+  outline: 2px solid var(--color-ink);
 }
 .dau-slider::-webkit-slider-thumb {
   appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  border-radius: 9999px;
-  background: var(--color-surface);
-  border: 2px solid var(--color-ink);
+  width: 44px;
+  height: 44px;
+  background: transparent;
 }
 .dau-slider::-moz-range-track {
   background: transparent;
 }
 .dau-slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 9999px;
-  background: var(--color-surface);
-  border: 2px solid var(--color-ink);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+}
+@media (forced-colors: active) {
+  div:has(> .dau-slider) {
+    forced-color-adjust: none;
+    --color-surface: Canvas;
+    --color-ink: CanvasText;
+    --color-line: GrayText;
+  }
 }
 
 body .react-flow .react-flow__node-card:focus-visible {
