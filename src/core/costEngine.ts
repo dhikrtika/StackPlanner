@@ -154,9 +154,10 @@ const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const amount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
 
 /** The usage chain in words, e.g. "5,000 DAU × 20 requests × 30 days × 0.000025 GB = 75 GB". */
-export function meterFormula(m: MeterDef, w: Workload, usage: number): string {
-  const steps = [`${count.format(w.dau)} DAU`];
-  if (m.driver === "requests") steps.push(`${count.format(w.requestsPerUser)} requests`);
+export function meterFormula(m: MeterDef, w: Workload, usage: number, dailyUse?: number): string {
+  const steps = dailyUse === undefined ? [`${count.format(w.dau)} DAU`] : [];
+  if (dailyUse !== undefined) steps.push(`${formatAmount(dailyUse)} ${m.driver === "requests" ? "requests" : "AI calls"}/day`);
+  else if (m.driver === "requests") steps.push(`${count.format(w.requestsPerUser)} requests`);
   else steps.push(`${count.format(w.aiCallsPerUser)} AI calls`);
   steps.push(`${DAYS_PER_MONTH} days`);
   if (m.driver === "tokensIn") steps.push(`${count.format(w.tokensIn)} ${DRIVER_NAMES.tokensIn}`);
@@ -200,7 +201,8 @@ export function findService(catalog: Catalog, id: string | null): ServiceDef | n
   return catalog.find((s) => s.id === id) ?? null;
 }
 
-export function computeNode(node: NodeInput, workload: Workload, catalog: Catalog): NodeResult {
+/** Routed daily use replaces the per-user estimate. The traffic graph owns its breaking point. */
+export function computeNode(node: NodeInput, workload: Workload, catalog: Catalog, dailyUse?: number): NodeResult {
   const service = findService(catalog, node.service);
   if (!service) {
     return {
@@ -217,7 +219,8 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   }
 
   const plan: PlanChoice = service.freePlan === undefined ? "paid" : node.plan;
-  const drivers = monthlyDrivers(workload);
+  const drivers = monthlyDrivers(dailyUse === undefined ? workload
+    : { ...workload, dau: 1, requestsPerUser: dailyUse, aiCallsPerUser: dailyUse });
 
   const meters: MeterResult[] = service.meters.map((m) => {
     const driverTotal = drivers[m.driver];
@@ -233,7 +236,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
       limit,
       percent: limit === null ? null : (usage / limit) * 100,
       paidCost: paidMeterCost(m.paid, usage),
-      formula: meterFormula(m, workload, usage),
+      formula: meterFormula(m, workload, usage, dailyUse),
       assumption: m.assumption,
     };
   });
@@ -254,7 +257,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const limitingDef = service.meters.find((m) => m.id === limitingMeter?.id);
   const usagePerUser = limitingDef ? perUser[limitingDef.driver] * limitingDef.perDriver : 0;
   const breakingDau =
-    limitingMeter?.limit != null && usagePerUser > 0 ? limitingMeter.limit / usagePerUser : null;
+    dailyUse === undefined && limitingMeter?.limit != null && usagePerUser > 0 ? limitingMeter.limit / usagePerUser : null;
 
   return { nodeId: node.id, service, plan, meters, percent, limitingMeter, status, cost, breakingDau };
 }

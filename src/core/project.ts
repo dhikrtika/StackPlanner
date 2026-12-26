@@ -59,7 +59,7 @@ const projectV2 = z.strictObject({
 });
 
 const fraction = amount(1);
-const projectV3 = z.strictObject({
+export const projectV3 = z.strictObject({
   version: z.literal(3),
   name: z.string().trim().min(1).max(80),
   nodes: z.array(nodeV2.extend({
