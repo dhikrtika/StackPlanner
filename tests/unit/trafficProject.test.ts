@@ -85,6 +85,11 @@ it("matches computeProject for every service, both plans and five loads", () => 
         : service.kind === "frontend" ? project([node], [], { dau }) : project([front, node], [line("f", "t")], { dau });
       const expected = computeProject([node], p.workload, CATALOG).nodes[0];
       const actual = run(p).nodes.t!;
+      if (service.kind === "frontend") {
+        const routed = run(project([{ ...front, share: 1 }, { ...node, share: 0 }], [line("f", "t")], { dau }));
+        expect(routed.nodes.t).toMatchObject({ percent: actual.percent, status: actual.status, cost: actual.cost,
+          breaksAt: actual.breaksAt });
+      }
       const label = [service.id, plan, dau].join(" ");
       expect(actual.status, label).toBe(({ calm: "ok", warn: "near", over: "over", none: "none" })[expected.status]);
       expect(actual.cost, label).toBeCloseTo(expected.cost, 8);
@@ -139,6 +144,13 @@ it("keeps fixed prices on disconnected, unknown, and unconfigured parts", () => 
   expect(r.nodes.s!.limit).toBeNull();
   expect(run(project([], [])).targets).toEqual({ fullest: null, cost: null, singlePoint: null });
   expect(run(project([front], [])).firstToBreak).toBeNull();
+});
+
+it("does not reroute an outage through a zero-call AI line", () => {
+  const r = run(project([front, lb, server, part("ai", "llm")], [
+    line("f", "lb"), line("lb", "s"), line("lb", "ai", { calls: 0 }), line("s", "ai"),
+  ]));
+  expect(r.singlePoints).toContain("s");
 });
 
 it("keeps inclusive plan boundaries and compares the budget with the sum", () => {
