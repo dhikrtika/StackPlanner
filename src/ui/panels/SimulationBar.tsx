@@ -11,10 +11,10 @@ function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (d
   const position = dauToSlider(dau, DAU_MIN, DAU_MAX);
   const fill = `calc(9px + ${position / SLIDER_STEPS} * (100% - 18px))`;
   return (
-    <div className={`relative h-1 ${raised ? "mt-2" : "mt-[0.9375rem]"}`}>
+    <div className={`relative h-1 ${raised ? "mt-2.5" : "mt-[0.9375rem]"}`}>
       <div className="absolute inset-0 rounded-xs bg-line" />
       <div className="absolute inset-y-0 rounded-xs bg-ink" style={{ width: fill }} />
-      <svg aria-hidden width="18" height="18" className="absolute top-1/2 -translate-1/2 fill-surface stroke-ink" style={{ left: fill }}>
+      <svg aria-hidden width="18" height="18" className={`absolute top-1/2 -translate-1/2 rounded-full fill-surface stroke-ink ${raised ? "outline-offset-1" : "outline-offset-2"}`} style={{ left: fill }}>
         <circle cx="9" cy="9" r="7.75" strokeWidth="2.5" />
       </svg>
       <input

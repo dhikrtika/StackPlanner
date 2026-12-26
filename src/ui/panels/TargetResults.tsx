@@ -79,7 +79,7 @@ export function TargetResults() {
             <span>{headline}</span>
           </div>
           <p className="mt-px flex whitespace-nowrap text-body" title={name ? name + " " + line : line}>
-            {name && <bdi className="mr-[3px] truncate">{name}</bdi>}{" "}{line}
+            {name && <bdi className="mr-[0.1875rem] truncate">{name}</bdi>}{" "}{line}
           </p>
         </>}
       </div>
