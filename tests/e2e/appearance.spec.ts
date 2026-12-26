@@ -8,12 +8,12 @@ const nodes = CATALOG.map(({ id, kind }, i) => ({
 const { dau, requestsPerUser, aiCallsPerUser, tokensIn, tokensOut } = DEFAULT_WORKLOAD;
 const project = { version: 2, nodes, edges: [], workload: { dau, requestsPerUser, aiCallsPerUser, tokensIn, tokensOut } };
 
-async function tooTight(labels: Locator, minimumSpare = 0) {
-  return labels.evaluateAll((elements, minimum) => elements.filter(el => {
+async function tooTight(labels: Locator, minimumSpare = 0, textScale = 1) {
+  return labels.evaluateAll((elements, { minimumSpare, textScale }) => elements.filter(el => {
     const range = document.createRange();
     range.selectNodeContents(el);
-    return el.getBoundingClientRect().width - range.getBoundingClientRect().width < minimum;
-  }).map(el => el.textContent), minimumSpare);
+    return el.getBoundingClientRect().width - range.getBoundingClientRect().width * textScale < minimumSpare;
+  }).map(el => el.textContent), { minimumSpare, textScale });
 }
 
 for (const [width, height] of [[1440, 900], [1100, 800]]) {
@@ -26,7 +26,7 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
     await page.evaluate(() => document.fonts.ready);
     const summary = rows.locator("span > span").filter({ hasText: / · / });
     await expect(summary).toHaveCount(nodes.length);
-    expect.soft(await tooTight(summary, 6)).toEqual([]);
+    expect.soft(await tooTight(summary, 6, 1.04)).toEqual([]);
     for (const service of CATALOG) {
       const row = rows.filter({ hasText: service.name + " · " });
       await expect(row).toContainText(service.paidPlan.name);
@@ -46,7 +46,7 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
       await page.getByRole("button", { name: "Close", exact: true }).click();
     }
     await expect(summary).toHaveCount(nodes.length);
-    expect.soft(await tooTight(summary, 6)).toEqual([]);
+    expect.soft(await tooTight(summary, 6, 1.04)).toEqual([]);
   });
 }
 
