@@ -4,7 +4,7 @@ import { computeNode, type Catalog, type PaidBilling } from "@/core/costEngine";
 import type { PlanChoice, Workload } from "@/shared/types";
 import { summaryLine } from "@/ui/cost";
 
-const workload = (dau: number): Workload => ({ dau, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 });
+const workload = (dau: number): Workload => ({ dau, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300, peakFactor: 5, readShare: 0.8 });
 
 function textFor(id: string, plan: PlanChoice, dau: number, catalog: Catalog = CATALOG) {
   return summaryLine(computeNode({ id, service: id, plan }, workload(dau), catalog));

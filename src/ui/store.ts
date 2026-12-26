@@ -1,19 +1,16 @@
 import { addEdge, type Connection, type EdgeChangeset, type NodeChangeset, type XYPosition } from "@xyflow/react";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { emptyProject, generateProjectId, parseProject, serializeProject } from "@/core/project";
-import { DEFAULT_WORKLOAD, NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
+import { emptyProject, generateProjectId, kindForService, parseProject, serializeProject } from "@/core/project";
+import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
-import { flowToProject, projectToFlow, type FlowEdge, type FlowNode } from "./flowMapping";
+import { flowToProject, projectToFlow, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export type Notice = "reset-corrupt" | "imported" | "save-failed";
+export type Notice = "reset-corrupt" | "imported" | "save-failed" | "newer";
 
-export interface CanvasState {
-  nodes: FlowNode[];
-  edges: FlowEdge[];
-  workload: Workload;
+export interface CanvasState extends FlowProject {
   /** False until the saved canvas has been read; auto-save stays off until then. */
   isHydrated: boolean;
   notice: Notice | null;
@@ -49,15 +46,21 @@ function browserStorage(): StorageLike | null {
 // If storage refuses both ways to clear an import, remember it across stores on this page.
 const consumedImports = new WeakMap<StorageLike, string>();
 
-function takeImport(storage: StorageLike): Project | null {
+function takeImport(storage: StorageLike, saved: string | null): Project | { blocked: Project } | null {
   const key = STORAGE_KEYS.pendingImport;
   const pending = tryStorage(() => storage.getItem(key))?.value;
   if (!pending || pending === consumedImports.get(storage)) return null;
+  const imported = parseProject(pending);
+  if (imported.ok && saved !== null) {
+    const backedUp = tryStorage(() => {
+      if (storage.getItem(STORAGE_KEYS.backup) !== saved) storage.setItem(STORAGE_KEYS.backup, saved);
+    });
+    if (!backedUp) return { blocked: imported.project };
+  }
   // A blank value survives refresh without replaying the import over saved edits.
   const cleared = tryStorage(() => storage.removeItem(key)) || tryStorage(() => storage.setItem(key, ""));
   if (cleared) consumedImports.delete(storage);
   else consumedImports.set(storage, pending);
-  const imported = parseProject(pending);
   return imported.ok ? imported.project : null;
 }
 
@@ -85,9 +88,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
 
   const store = createStore<CanvasState>()((set, get) => {
     return {
-      nodes: [],
-      edges: [],
-      workload: { ...DEFAULT_WORKLOAD },
+      ...projectToFlow(emptyProject()),
       isHydrated: false,
       notice: null,
 
@@ -96,8 +97,42 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           set({ isHydrated: true, notice: "save-failed" });
           return;
         }
-        // A "Duplicate & edit" from a shared link always wins, even if we hydrated before.
-        const imported = takeImport(storage);
+        // Hydration triggers auto-save. Protect the original before consuming a queued import.
+        const saved = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
+        if (saved === undefined) {
+          saveBlocked = true;
+          set({ isHydrated: true, notice: "save-failed" });
+          return;
+        }
+        const result = saved === null ? null : parseProject(saved);
+        if (result && !result.ok && result.reason === "newer") {
+          saveBlocked = true;
+          set({ isHydrated: true, notice: "newer" });
+          return;
+        }
+        if (saveBlocked) {
+          set({ notice: "save-failed" });
+          return;
+        }
+        if (saved !== null && result?.ok && result.converted) {
+          const backedUp = tryStorage(() => {
+            if (storage.getItem(STORAGE_KEYS.beforeV3) === null) storage.setItem(STORAGE_KEYS.beforeV3, saved);
+          });
+          if (!backedUp) {
+            saveBlocked = true;
+            set({ ...(!get().isHydrated && projectToFlow(result.project)), isHydrated: true, notice: "save-failed" });
+            return;
+          }
+        }
+
+        // Duplicate & edit can arrive even if we hydrated before.
+        const imported = takeImport(storage, saved);
+        if (imported && "blocked" in imported) {
+          const canvas = result?.ok ? result.project : imported.blocked;
+          saveBlocked = true;
+          set({ ...(!get().isHydrated && projectToFlow(canvas)), isHydrated: true, notice: "save-failed" });
+          return;
+        }
         if (!imported && get().isHydrated) return;
 
         let project = imported;
@@ -109,20 +144,15 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           notice = "reset-corrupt";
         }
 
-        // Hydration triggers auto-save immediately. Never overwrite unread or unbacked text.
-        const saved = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
-        if (saved === undefined) {
-          saveBlocked = true;
-        } else if (saved !== null) {
-          const result = parseProject(saved);
-          if (result.ok) {
-            lastSaved = saved;
-            project ??= result.project;
-          } else if (!tryStorage(() => storage.setItem(STORAGE_KEYS.backup, saved))) {
+        lastSaved = saved;
+        if (result?.ok) {
+          project ??= result.project;
+        } else if (saved !== null && !imported) {
+          if (!tryStorage(() => storage.setItem(STORAGE_KEYS.backup, saved))) {
             saveBlocked = true;
-          } else if (!imported) {
+          } else {
             tryStorage(() => storage.setItem(STORAGE_KEYS.corruptRecovery, "1"));
-            tryStorage(() => storage.removeItem(STORAGE_KEYS.project));
+            if (tryStorage(() => storage.removeItem(STORAGE_KEYS.project))) lastSaved = null;
             project = emptyProject();
             notice = "reset-corrupt";
           }
@@ -144,14 +174,18 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
           id: newElementId("n"),
           type: "card",
           position: position ?? nextClickPosition(nodes.length),
-          data: { kind, label: NODE_KIND_META[kind].label, service: null, plan: "free" },
+          data: { kind, componentKind: kindForService(kind, null), label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
         set({ nodes: [...nodes, node] });
       },
 
       setService: (nodeId, service) =>
         set({
-          nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, service, plan: "free" } } : n)),
+          nodes: get().nodes.map((n) => {
+            if (n.id !== nodeId) return n;
+            const componentKind = kindForService(n.data.componentKind, service);
+            return { ...n, data: { ...n.data, componentKind, service, plan: "free" } };
+          }),
         }),
 
       setPlan: (nodeId, plan) =>
@@ -177,10 +211,21 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
 
   store.subscribe((state, prev) => {
     if (!storage || saveBlocked || !state.isHydrated) return;
-    const unchanged = state.nodes === prev.nodes && state.edges === prev.edges && state.workload === prev.workload;
+    const unchanged = state.nodes === prev.nodes && state.edges === prev.edges && state.workload === prev.workload
+      && state.name === prev.name && state.targets === prev.targets;
     if (unchanged && prev.isHydrated) return;
-    const text = serializeProject(flowToProject(state.nodes, state.edges, state.workload));
+    const text = serializeProject(flowToProject(state));
     if (text === lastSaved) return;
+    // Another tab may have written a newer or unbacked canvas since hydration.
+    const current = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
+    if (current !== null && current !== lastSaved) {
+      const other = current === undefined ? null : parseProject(current);
+      if (!other?.ok || other.converted) {
+        saveBlocked = true;
+        store.setState({ notice: other && !other.ok && other.reason === "newer" ? "newer" : "save-failed" });
+        return;
+      }
+    }
     if (tryStorage(() => storage.setItem(STORAGE_KEYS.project, text))) {
       lastSaved = text;
     } else {

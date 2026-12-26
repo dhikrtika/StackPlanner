@@ -145,6 +145,8 @@ const workload = (dau: number): Workload => ({
   aiCallsPerUser: 3,
   tokensIn: 800,
   tokensOut: 300,
+  peakFactor: 5,
+  readShare: 0.8,
 });
 
 const byId = (result: ReturnType<typeof computeProject>, id: string) => {

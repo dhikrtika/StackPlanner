@@ -110,7 +110,7 @@ test("edits survive a refresh when the pending import cannot be removed", async 
   await page.getByRole("button", { name: "Add Backend" }).click();
   await expect(cards(page)).toHaveCount(2);
   const edited = await page.evaluate(() => localStorage.getItem("stackplanner:project"));
-  expect(edited).toContain('"backend"');
+  expect(edited).toContain('"server"');
 
   await page.reload();
   await expect(cards(page)).toHaveCount(2);

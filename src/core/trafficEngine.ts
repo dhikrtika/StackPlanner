@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COMPONENT_KINDS } from "@/shared/constants";
 
 const amount = z.number().nonnegative();
 const fraction = amount.max(1);
@@ -9,10 +10,7 @@ const design = z.strictObject({
   }),
   components: z.array(z.strictObject({
     id,
-    kind: z.enum([
-      "frontend", "cdn", "loadBalancer", "apiGateway", "auth", "server", "serverless", "worker",
-      "sql", "nosql", "cache", "fileStorage", "search", "vectorDb", "queue", "llm",
-    ]),
+    kind: z.enum(COMPONENT_KINDS),
     units: z.number().int().positive(),
     capacity: z.number().positive().nullable(),
     price: amount,

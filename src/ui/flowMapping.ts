@@ -1,38 +1,53 @@
 import type { Edge, Node } from "@xyflow/react";
-import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
+import type { ComponentKind, NodeKind, Project, ProjectEdge, ProjectNode } from "@/shared/types";
 
-/** The data each canvas card carries. Everything else on a React Flow node is runtime-only. */
-export type CardData = { kind: NodeKind; label: string; service: string | null; plan: PlanChoice };
+const look: Record<ComponentKind, NodeKind> = {
+  frontend: "frontend", cdn: "frontend", llm: "llm",
+  sql: "database", nosql: "database", cache: "database", fileStorage: "database",
+  search: "database", vectorDb: "database",
+  loadBalancer: "backend", apiGateway: "backend", auth: "backend", server: "backend",
+  serverless: "backend", worker: "backend", queue: "backend",
+};
+
+/** Cards use one of four looks but retain the precise saved kind and all settings. */
+export type CardData = Omit<ProjectNode, "id" | "x" | "y" | "kind"> & { kind: NodeKind; componentKind: ComponentKind };
 export type FlowNode = Node<CardData, "card">;
-export type FlowEdge = Edge;
+export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">>;
+export interface FlowProject extends Pick<Project, "name" | "targets" | "workload"> {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
 
-export function projectToFlow(project: Project): { nodes: FlowNode[]; edges: FlowEdge[]; workload: Workload } {
+export function projectToFlow(project: Project): FlowProject {
   return {
-    nodes: project.nodes.map((n) => ({
-      id: n.id,
+    name: project.name,
+    targets: { ...project.targets },
+    nodes: project.nodes.map(({ id, x, y, kind, ...settings }) => ({
+      id,
       type: "card",
-      position: { x: n.x, y: n.y },
-      data: { kind: n.kind, label: n.label, service: n.service, plan: n.plan },
+      position: { x, y },
+      data: { kind: look[kind], componentKind: kind, ...settings },
     })),
-    edges: project.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
+    // Keep labels in data so React Flow doesn't display them.
+    edges: project.edges.map(({ id, source, target, ...data }) => ({ id, source, target, data })),
     workload: { ...project.workload },
   };
 }
 
 /** Keeps only the domain fields; drops measured/selected/dragging and other React Flow state. */
-export function flowToProject(nodes: FlowNode[], edges: FlowEdge[], workload: Workload): Project {
+export function flowToProject({ name, targets, nodes, edges, workload }: FlowProject): Project {
   return {
-    version: 2,
-    nodes: nodes.map((n) => ({
-      id: n.id,
-      kind: n.data.kind,
-      label: n.data.label,
-      x: Math.round(n.position.x),
-      y: Math.round(n.position.y),
-      service: n.data.service,
-      plan: n.data.plan,
+    version: 3,
+    name,
+    targets: { ...targets },
+    nodes: nodes.map(({ id, position, data: { componentKind, ...settings } }) => ({
+      id,
+      ...settings,
+      kind: componentKind,
+      x: Math.round(position.x),
+      y: Math.round(position.y),
     })),
-    edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
+    edges: edges.map(({ id, source, target, data }) => ({ id, source, target, ...data })),
     workload: { ...workload },
   };
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "@/shared/types";
+import { defaults, full, oldAtSize, v1, v2 } from "../canvases";
 
 // The shared page shows "Couldn't load this canvas · Try again" when getProject throws,
 // and "not found" when it returns null. These tests keep those two cases apart.
@@ -53,10 +54,9 @@ describe("loading a shared project", () => {
 
   it("asks the get_project function for that one id and returns its canvas", async () => {
     const project: Project = {
-      version: 2,
+      ...defaults,
       nodes: [{ id: "n_web", kind: "frontend", label: "Web", x: 0, y: 0, service: null, plan: "free" }],
       edges: [],
-      workload: { dau: 1_000, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
     };
     const fetchSpy = vi.fn<typeof fetch>(async () => json([{ data: project }]));
     const getProject = await loadGetProject(fetchSpy);
@@ -70,6 +70,31 @@ describe("loading a shared project", () => {
   it("returns null when the stored data is unusable", async () => {
     const getProject = await loadGetProject(async () => json([{ data: { hacked: true } }]));
     await expect(getProject("abcdEFGH")).resolves.toBeNull();
+  });
+
+  it.each([JSON.parse(v1), JSON.parse(v2), oldAtSize(102_399), oldAtSize(102_400)])(
+    "opens old link %# even if conversion grows past the size limit",
+    async (data) => {
+      const getProject = await loadGetProject(async () => json([{ data }]));
+      const result = await getProject("abcdEFGH");
+      expect(result?.version).toBe(3);
+      expect(result?.nodes).toHaveLength(data.nodes.length);
+      expect(result?.edges).toEqual(data.edges);
+    },
+  );
+
+  it("opens repeated line IDs on old links", async () => {
+    const data = JSON.parse(v2);
+    data.edges[1].id = data.edges[0].id;
+    const getProject = await loadGetProject(async () => json([{ data }]));
+    expect((await getProject("abcdEFGH"))?.edges).toEqual(data.edges);
+  });
+
+  it("returns not-found for a newer link and logs only the reason", async () => {
+    const data = { ...full, version: 4 };
+    const getProject = await loadGetProject(async () => json([{ data }]));
+    await expect(getProject("abcdEFGH")).resolves.toBeNull();
+    expect(console.error).toHaveBeenCalledExactlyOnceWith("Shared canvas was saved by a newer version");
   });
 
   it("returns null for an id that doesn't exist, so the page says not found", async () => {
