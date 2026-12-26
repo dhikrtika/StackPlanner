@@ -298,6 +298,11 @@ test("targets and live result line up at desktop and tablet sizes", async ({ pag
   await expect(bar).toContainText("3 single points of failure. An estimate, not a load test.");
   await expect(bar.getByTestId("fullest")).toHaveText("83%");
   await expect(bar.getByTestId("total-cost")).toHaveText("$496");
+  expect(await bar.getByRole("img", { name: "Pass" }).evaluateAll(icons => icons.map(icon => {
+    const { x, width } = icon.getBoundingClientRect();
+    return [x, width];
+  }))).toEqual([[633, 13], [803, 13], [912, 24]]);
+  expect(await live.getByTitle(/breaks first/).boundingBox()).toMatchObject({ x: 912, y: 838 });
   for (const [name, x, value] of [["Fullest part, max", 548, "90%"], ["Monthly cost, max", 718, "$600"]] as const) {
     const field = bar.getByLabel(name);
     await expect(field).toHaveValue(value);
@@ -309,9 +314,14 @@ test("targets and live result line up at desktop and tablet sizes", async ({ pag
   expect(await bar.getByText(/3 single points/).boundingBox()).toMatchObject({ x: 912, y: 861 });
   await shot(page, "pass");
   await page.setViewportSize({ width: 1024, height: 768 });
+  // Keep all three columns in the narrow canvas at the zoom floor.
+  await open(page, { ...budget, nodes: budget.nodes.map(n => ({ ...n, x: (n.x - 12) / 350 * 302 })) });
+  await expect(live).toContainText("Pass, both targets met");
   expect(await bar.boundingBox()).toMatchObject({ height: 184 });
   expect((await live.boundingBox())!.y).toBeGreaterThan((await bar.getByLabel("Monthly cost, max").boundingBox())!.y + 36);
   expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await page.mouse.move(0, 0);
   await shot(page, "tablet");
 });
 
@@ -324,6 +334,7 @@ test("removing the cache misses only the fullness target", async ({ page }) => {
   await expect(bar).toContainText("Fail, 1 of 2 targets missed");
   await expect(bar).toContainText("SQL database breaks first, at 432,000 daily users.");
   await expect(bar).toContainText("2 single points of failure.");
+  await expect(page.getByTestId("inspector")).toContainText("first, at about 432,000 daily users.");
   await shot(page, "fail");
 });
 
@@ -408,4 +419,29 @@ test("a fractional miss is visible and the threshold survives a long label", asy
   await expect(line).toBeVisible();
   expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(line.getByText(label)).toHaveCSS("text-overflow", "ellipsis");
+});
+
+test("status rounding never hides a miss, and unchanged results stay quiet", async ({ page }) => {
+  await open(page, { ...budget, workload: { ...budget.workload, dau: 835_200 },
+    targets: { ...budget.targets, maxPercent: 69 } });
+  const bar = page.getByRole("contentinfo", { name: "Simulation" });
+  await expect(bar).toContainText("Fail, 1 of 2 targets missed");
+  await expect(bar.getByTestId("fullest")).toHaveText("69.6%");
+  const live = bar.locator("[aria-live]");
+  const changes = await live.evaluateHandle(el => {
+    let count = 0;
+    const observer = new MutationObserver(() => count++);
+    observer.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => count;
+  });
+  const cost = bar.getByLabel("Monthly cost, max");
+  await cost.fill("$1,000,000,000");
+  await cost.blur();
+  await expect(cost).toHaveAttribute("title", "$1000000000");
+  await expect(cost).toHaveValue("$1B");
+  expect(await changes.evaluate(count => count())).toBe(0);
+  await cost.fill("0");
+  await cost.blur();
+  await expect(live).toContainText("Fail, 2 of 2 targets missed");
+  expect(await changes.evaluate(count => count())).toBeGreaterThan(0);
 });

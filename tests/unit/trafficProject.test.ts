@@ -304,8 +304,10 @@ it("keeps fixed costs in and behind cycles and withholds only uncertain targets"
   expect(r.problems).toContainEqual({ kind: "cycle", ids: ["cache", "db", "s"] });
   expect(r.nodes.db).toBeNull();
   expect(r.totalCost).toBe(25);
+  expect(r.uncertainCost).toBe(true);
   expect(r.targets).toEqual({ fullest: null, cost: null, singlePoint: null });
   p.nodes[3].price = 4;
+  expect(run(p).uncertainCost).toBe(false);
   expect(run(p).targets.cost).toEqual({ pass: true, id: "db" });
   p.nodes[3] = { ...db, service: "vercel", plan: "paid" };
   expect(run(p).targets.cost).toEqual({ pass: true, id: "db" });
@@ -394,4 +396,12 @@ it("handles 200 parts and 400 lines in under 100 ms", () => {
   expect(performance.now() - start).toBeLessThan(100);
   expect(Object.keys(r.nodes)).toHaveLength(200);
   expect(r.lines).toHaveLength(400);
+});
+
+it("still identifies the fullest part when no percentage is set", () => {
+  const p = project([front, server, db], chain);
+  p.targets.maxPercent = null;
+  const result = run(p);
+  expect(result.fullestId).toBe("db");
+  expect(result.targets.fullest).toBeNull();
 });
