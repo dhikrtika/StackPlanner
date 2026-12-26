@@ -38,6 +38,7 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
   await page.keyboard.press("Enter");
   await page.keyboard.press("Delete");
   await expect(status(page, "sql")).toHaveText("No traffic");
+  await expect(page.getByTestId("fullest")).toHaveText("72%");
   await expect(status(page, "sql").locator("svg")).toHaveCount(1);
   await expect(sql.getByTestId("level")).toHaveCount(0);
   await expect(sql.getByTestId("node-cost")).toHaveText("$120");
@@ -169,7 +170,7 @@ test("the summary and details explain the first speed limit and fixed prices", a
   await expect(panel).toContainText("SQL database reaches its limit of 500 requests per second first, at about 1,200,000 daily users.");
   await expect(page.getByTestId("summary-count")).toHaveText("9 services");
   await expect(page.getByLabel("Where the total comes from")).toContainText("$496.00");
-  await expect(page.getByTestId("total-cost")).toHaveText("$496.00");
+  await expect(page.getByTestId("total-cost")).toHaveText("$496");
   await panel.getByRole("button", { name: /SQL database.*Custom/ }).click();
   await expect(panel).toContainText("417 of 500 requests per second");
   await expect(panel).toContainText("Breaks at ~1,200,000 daily users");
@@ -206,6 +207,7 @@ test("invalid traffic stays in the field and never changes the saved load", asyn
   const saved = () => page.evaluate(() => localStorage.getItem("stackplanner:project"));
   const before = await saved();
   for (const [name, text, range] of [
+    ["Daily users", "5.5", "whole numbers from 0 to 10,000,000"],
     ["Daily users", "10000001", "0 to 10,000,000"], ["Requests each", "", "0 to 100,000"],
     ["Peak", "0.99x", "1 to 100"], ["Reads", "101%", "0 to 100%"],
     ["Reads", "-1", "0 to 100%"], ["Peak", "abc", "1 to 100"],
@@ -280,4 +282,130 @@ test("the slider has a visible track, fill and handle in forced colors", async (
   await expect(field).toBeFocused();
   await slider.press("ArrowLeft");
   await expect(field).toHaveValue("990,000");
+});
+
+const budget = { ...nineParts, targets: { ...nineParts.targets, maxCost: 600 } };
+const shot = async (page: Page, name: string) => {
+  if (process.env.BAR_SHOTS) await page.screenshot({ path: process.env.BAR_SHOTS + "/" + name + ".png" });
+};
+
+test("targets and live result line up at desktop and tablet sizes", async ({ page }) => {
+  await open(page, budget);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const live = bar.locator('[aria-live="polite"]');
+  await expect(live).toContainText("Pass, both targets met");
+  await expect(live).toContainText("SQL database breaks first, at 1,200,000 daily users.");
+  await expect(bar).toContainText("3 single points of failure. An estimate, not a load test.");
+  await expect(bar.getByTestId("fullest")).toHaveText("83%");
+  await expect(bar.getByTestId("total-cost")).toHaveText("$496");
+  for (const [name, x, value] of [["Fullest part, max", 548, "90%"], ["Monthly cost, max", 718, "$600"]] as const) {
+    const field = bar.getByLabel(name);
+    await expect(field).toHaveValue(value);
+    expect(await field.boundingBox()).toMatchObject({ x, y: 827, width: 76 });
+  }
+  expect(await bar.getByTestId("fullest").boundingBox()).toMatchObject({ x: 651 });
+  expect(await bar.getByTestId("total-cost").boundingBox()).toMatchObject({ x: 821 });
+  expect(await live.getByText("Pass, both targets met").boundingBox()).toMatchObject({ x: 944 });
+  expect(await bar.getByText(/3 single points/).boundingBox()).toMatchObject({ x: 912, y: 861 });
+  await shot(page, "pass");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  expect(await bar.boundingBox()).toMatchObject({ height: 184 });
+  expect((await live.boundingBox())!.y).toBeGreaterThan((await bar.getByLabel("Monthly cost, max").boundingBox())!.y + 36);
+  expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await shot(page, "tablet");
+});
+
+test("removing the cache misses only the fullness target", async ({ page }) => {
+  await open(page, { ...budget, nodes: budget.nodes.filter(n => n.id !== "cache"),
+    edges: budget.edges.filter(e => e.source !== "cache").map(e => e.target === "cache" ? { ...e, target: "sql" } : e) });
+  const bar = page.getByLabel("Simulation", { exact: true });
+  await expect(bar.getByTestId("fullest")).toHaveText("231%");
+  await expect(bar.getByTestId("total-cost")).toHaveText("$446");
+  await expect(bar).toContainText("Fail, 1 of 2 targets missed");
+  await expect(bar).toContainText("SQL database breaks first, at 432,000 daily users.");
+  await expect(bar).toContainText("2 single points of failure.");
+  await shot(page, "fail");
+});
+
+test("a circle blocks fullness but preserves a known cost and a missed budget", async ({ page }) => {
+  await open(page, { ...budget, edges: [...budget.edges, { id: "loop", source: "cache", target: "server1" }] });
+  const bar = page.getByLabel("Simulation", { exact: true });
+  await expect(bar.locator("[aria-live]")).toContainText("No result");
+  await expect(bar).toContainText("Some parts are in or behind a circle of lines.");
+  await expect(bar.getByTestId("total-cost")).toHaveText("$496");
+  await shot(page, "circle");
+  await bar.getByLabel("Monthly cost, max").fill("400");
+  await bar.getByLabel("Monthly cost, max").blur();
+  await expect(bar).toContainText("Fail, 1 of 2 targets missed");
+});
+
+test("targets accept decimals and empty values, reject bad drafts and preserve the saved design", async ({ page }) => {
+  await open(page, nineParts);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const percent = bar.getByLabel("Fullest part, max");
+  const cost = bar.getByLabel("Monthly cost, max");
+  const saved = () => page.evaluate(() => localStorage.getItem("stackplanner:project"));
+  expect(await saved()).toBe(JSON.stringify(nineParts));
+  await expect(cost).toHaveAttribute("placeholder", "None");
+  await percent.fill("83%");
+  await percent.press("Enter");
+  await expect(bar.getByTestId("fullest")).toHaveText("83.3%");
+  await cost.fill("1.2k");
+  await cost.blur();
+  expect(JSON.parse((await saved())!).targets.maxCost).toBe(1200);
+  await cost.fill("$496");
+  await cost.press("Enter");
+  await percent.fill("90.4");
+  await percent.blur();
+  await page.reload();
+  await expect(percent).toHaveValue("90.4%");
+  await expect(bar).toContainText("Pass, both targets met");
+  const before = await saved();
+  for (const [field, text, message] of [
+    [percent, "1001%", "Fullest part: 1 to 1,000%, or empty for no target."],
+    [cost, "-1", "Monthly cost: $0 to $1,000,000,000, or empty for no target."],
+  ] as const) {
+    await field.fill(text);
+    await field.press("Enter");
+    await expect(field).toHaveValue(text);
+    await expect(field).toHaveAccessibleDescription(message);
+    await expect(bar).toContainText("Pass, both targets met");
+    expect(await saved()).toBe(before);
+    if (field === cost) await shot(page, "refused");
+    await field.press("Escape");
+  }
+  for (const field of [percent, cost]) {
+    await field.fill("");
+    await field.blur();
+    await expect(field).toHaveValue("");
+  }
+  await expect(bar).toContainText("No target set");
+  await expect(bar.getByTestId("fullest")).toHaveText("83%");
+  await expect(bar.getByTestId("total-cost")).toHaveText("$496");
+  await expect(bar.locator("svg:not(.dau-slider)")).toHaveCount(1);
+});
+
+test("empty and unlimited designs have no verdict", async ({ page }) => {
+  await page.goto("/app");
+  const bar = page.getByLabel("Simulation", { exact: true });
+  await expect(bar.locator("[aria-live]")).toHaveText("Add a part to see a result.");
+  await shot(page, "empty");
+  await page.getByRole("button", { name: "Add Frontend" }).click();
+  await expect(bar.getByTestId("fullest")).toHaveText("No limit");
+  await expect(bar).toContainText("No target set");
+  await expect(bar).toContainText("No part has a limit yet.");
+});
+
+test("a fractional miss is visible and the threshold survives a long label", async ({ page }) => {
+  const label = "W".repeat(60);
+  await open(page, { ...budget, workload: { ...budget.workload, dau: 1_084_800 },
+    nodes: budget.nodes.map(n => n.id === "sql" ? { ...n, label, price: 224.4 } : n) });
+  const bar = page.getByLabel("Simulation", { exact: true });
+  await expect(bar.getByTestId("fullest")).toHaveText("90.4%");
+  await expect(bar.getByTestId("total-cost")).toHaveText("$600.40");
+  await expect(bar).toContainText("Fail, 2 of 2 targets missed");
+  const line = bar.getByTitle(label + " breaks first, at 1,200,000 daily users.");
+  await expect(line).toBeVisible();
+  expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(line.getByText(label)).toHaveCSS("text-overflow", "ellipsis");
 });

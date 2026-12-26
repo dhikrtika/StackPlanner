@@ -141,7 +141,7 @@ for (const [i, text] of [v1, v2, JSON.stringify(layout(9, 3, 240, 300)), JSON.st
   });
 }
 
-for (const [width, height] of [[1440, 900], [1100, 800]]) {
+for (const [width, height] of [[1440, 928], [1100, 904]]) {
   test(`fit shows every card at ${width} × ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     for (const count of [1, 9, 20]) {
@@ -198,7 +198,7 @@ test("zooming twenty cards has no task longer than 100ms", async ({ page }) => {
 });
 
 test("fit keeps a single card and its dots inside a 184px canvas", async ({ page }) => {
-  await page.setViewportSize({ width: 712, height: 780 });
+  await page.setViewportSize({ width: 712, height: 884 });
   await open(page, JSON.stringify(layout(1)));
   await page.getByRole("button", { name: /fit view/i }).click();
   const canvas = (await page.getByTestId("canvas").boundingBox())!;
@@ -341,7 +341,7 @@ test("fast drag follows the first 40 pixels before release", async ({ page }) =>
 });
 
 test("fit uses the full canvas above the controls", async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 1100, height: 904 });
   const project = layout(8, 2, 240, 200);
   await open(page, JSON.stringify({
     ...project, workload: { ...defaults.workload, dau: 5000 },
@@ -357,7 +357,7 @@ test("fit uses the full canvas above the controls", async ({ page }) => {
   expect(last.y + last.height).toBeCloseTo(canvas.y + canvas.height - 48);
 });
 
-for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {
+for (const [width, height, count] of [[1100, 876, 9], [1440, 900, 10]]) {
   test(`palette click pans only as far as needed at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/app");
@@ -381,7 +381,7 @@ for (const [width, height, count] of [[1100, 800, 9], [1440, 900, 10]]) {
     const box = (await cards(page).last().boundingBox())!;
     const dot = (await cards(page).last().locator(".react-flow__handle-right").boundingBox())!;
     expect(dot.x + dot.width).toBeCloseTo(bounds.x + bounds.width);
-    // At 1100 × 800 the fourth row moves up 39px to clear the zoom buttons.
+    // At 1100 × 876 the fourth row moves up 39px to clear the zoom buttons.
     expect(box.y).toBeCloseTo(bounds.y + (width === 1100 ? 21 : 60));
     expect(await scale(page)).toBe(1);
     const beforeDrop = await transform();
@@ -425,7 +425,7 @@ async function checkVisible(page: Page, fitHeight?: number) {
 
 for (const [y, label] of [[490, "DB"], [506, "DB"], [487, "W".repeat(30)]] as const) {
   test(`fit reserves the bottom row with the last card at ${y}`, async ({ page }) => {
-    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.setViewportSize({ width: 1100, height: 904 });
     await open(page, supabase([[0, 0], [196, 0], [340, 200], [0, y]], label));
     await expect(page.getByTestId("bottleneck-banner")).toHaveCount(0);
     const before = await saved(page);
@@ -497,4 +497,22 @@ test("twenty clicks from a distant view keep each new card and both dots clear",
       await page.screenshot({ path: `${process.env.CARD_SHOTS}/part-${i}.png` });
     }
   }
+});
+
+test("Fit anchors an oversized design at the top and panning clears the fixed controls", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 768 });
+  await open(page, supabase([[0, 0], [196, 0], [340, 200], [0, 620]]));
+  const controls = page.locator(".react-flow__controls");
+  const before = (await controls.boundingBox())!;
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  await page.getByRole("button", { name: /fit view/i }).click();
+  await expect.poll(async () => (await cards(page).first().boundingBox())!.y).toBeCloseTo(canvas.y);
+  expect(await controls.boundingBox()).toEqual(before);
+  expect(before.x - canvas.x).toBeLessThan(24);
+  await page.mouse.move(canvas.x + 280, canvas.y + 370);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + 280, canvas.y + 70, { steps: 8 });
+  await page.mouse.up();
+  await checkVisible(page);
+  expect(await controls.boundingBox()).toEqual(before);
 });

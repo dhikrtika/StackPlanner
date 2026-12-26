@@ -60,6 +60,7 @@ for (const view of ["builder", "shared"]) {
     const first = nodes.first();
     const tip = page.getByRole("tooltip");
     await expect(first).toBeVisible();
+    expect(await page.locator("body").innerText()).not.toMatch(/\bDAU\b/);
     for (const zoom of [1, 0.56]) {
       await page.locator(".react-flow__pane").evaluate((el, z) => {
         const { x, y } = el.getBoundingClientRect();

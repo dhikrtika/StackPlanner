@@ -286,7 +286,7 @@ describe("edge cases", () => {
 
   it("explains a meter as a chain from DAU to usage", () => {
     const n = computeNode({ id: "db", service: "postgres", plan: "free" }, workload(5_000), SAMPLE_CATALOG);
-    expect(n.meters[0].formula).toBe("5,000 DAU × 20 requests × 30 days × 0.000223 MB = 670 MB");
+    expect(n.meters[0].formula).toBe("5,000 daily users × 20 requests × 30 days × 0.000223 MB = 670 MB");
   });
 
   it.each([
