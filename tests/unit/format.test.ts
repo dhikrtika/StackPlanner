@@ -112,6 +112,8 @@ describe("typed amounts", () => {
   it.each([
     ["5000", 5_000],
     ["5,000", 5_000],
+    ["5_000", 5_000],
+    ["5 000", 5_000],
     [" 5k ", 5_000],
     ["1.2M", 1_200_000],
     ["1e3", 1_000],
@@ -120,7 +122,7 @@ describe("typed amounts", () => {
     expect(parseAmount(text)).toBe(expected);
   });
 
-  it.each(["", "abc", "-5", "5kk", "1.2.3", "k"])("rejects %j", (text) => {
+  it.each(["", "abc", "-5", "5kk", "1.2.3", "k", "1,2", "5,,000"])("rejects %j", (text) => {
     expect(parseAmount(text)).toBeNull();
   });
 });

@@ -221,7 +221,7 @@ test("invalid traffic stays in the field and never changes the saved load", asyn
     await expect(bar.getByRole("slider")).toBeHidden();
     await expect(status(page, "sql")).toContainText("417/s");
     expect(await saved()).toBe(before);
-    await field.press("Escape");
+    await page.keyboard.press("Escape");
     await expect(field).toHaveValue(previous);
     await expect(bar.getByRole("slider")).toBeVisible();
   }
