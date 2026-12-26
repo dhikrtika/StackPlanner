@@ -1,20 +1,38 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AmountInput, useAmountErrors } from "./AmountInput";
 import { TargetFields, TargetResults } from "./TargetResults";
 import { SLIDER_STEPS, dauToSlider, formatCount, formatShortCount, sliderToDau, stepDau } from "@/core/format";
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
 import { useCanvas } from "../storeContext";
 
+function revealKnob(knob: SVGSVGElement) {
+  const bar = knob.closest("footer")!;
+  if (bar.scrollWidth <= bar.clientWidth) return;
+  const style = getComputedStyle(knob);
+  const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+  const { left, right } = knob.getBoundingClientRect();
+  const bounds = bar.getBoundingClientRect();
+  if (left - ring < bounds.left) bar.scrollLeft += Math.floor(left - ring - bounds.left);
+  else if (right + ring > bounds.right) bar.scrollLeft += Math.ceil(right + ring - bounds.right);
+}
+
 function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (dau: number) => void; raised: boolean }) {
+  const knob = useRef<SVGSVGElement>(null);
+  const keyboardChange = useRef(false);
+  useLayoutEffect(() => {
+    if (!keyboardChange.current) return;
+    keyboardChange.current = false;
+    revealKnob(knob.current!);
+  }, [dau]);
   const position = dauToSlider(dau, DAU_MIN, DAU_MAX);
   const fill = `calc(9px + ${position / SLIDER_STEPS} * (100% - 18px))`;
   return (
     <div className={`relative h-1 ${raised ? "mt-2.5" : "mt-[0.9375rem]"}`}>
       <div className="absolute inset-0 rounded-xs bg-line" />
       <div className="absolute inset-y-0 rounded-xs bg-ink" style={{ width: fill }} />
-      <svg aria-hidden width="18" height="18" className={`absolute top-1/2 -translate-1/2 rounded-full fill-surface stroke-ink ${raised ? "outline-offset-1" : "outline-offset-2"}`} style={{ left: fill }}>
+      <svg ref={knob} aria-hidden width="18" height="18" className={`absolute top-1/2 -translate-1/2 rounded-full fill-surface stroke-ink ${raised ? "outline-offset-1" : "outline-offset-2"}`} style={{ left: fill }}>
         <circle cx="9" cy="9" r="7.75" strokeWidth="2.5" />
       </svg>
       <input
@@ -24,10 +42,17 @@ function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (d
         min={0}
         max={SLIDER_STEPS}
         value={position}
+        onFocus={e => {
+          if (e.currentTarget.matches(":focus-visible")) revealKnob(knob.current!);
+        }}
         onChange={e => onChange(sliderToDau(Number(e.target.value), DAU_MIN, DAU_MAX))}
         onKeyDown={e => {
           let next;
           switch (e.key) {
+            case "PageDown":
+            case "PageUp":
+              keyboardChange.current = e.key === "PageDown" ? position > 0 : position < SLIDER_STEPS;
+              return;
             case "Home": next = DAU_MIN; break;
             case "End": next = DAU_MAX; break;
             case "ArrowLeft":
@@ -37,6 +62,7 @@ function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (d
             default: return;
           }
           e.preventDefault();
+          keyboardChange.current = next !== dau;
           onChange(next);
         }}
         className="dau-slider absolute -left-[13px] -bottom-[18px] h-11 w-[calc(100%+26px)]"
