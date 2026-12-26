@@ -110,8 +110,8 @@ test("dragging among twenty connected parts has no task above 50 ms", async ({ p
   expect(await monitor.evaluate(stop => stop().filter(t => t > 50))).toEqual([]);
 });
 
-async function checkCardSizes(page: Page, expected: string, icon: boolean, peak?: string) {
-  const card = node(page, "frontend");
+async function checkCardSizes(page: Page, id: string, expected: string, icon: boolean, peak?: string) {
+  const card = node(page, id);
   for (const width of [188, 156]) {
     if (width === 156) {
       await page.locator(".react-flow__pane").evaluate(el => {
@@ -121,7 +121,7 @@ async function checkCardSizes(page: Page, expected: string, icon: boolean, peak?
       });
     }
     await expect(card.getByTestId("canvas-card")).toHaveCSS("width", width + "px");
-    const row = status(page, "frontend");
+    const row = status(page, id);
     await page.evaluate(async () => {
       await document.fonts.ready;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -129,6 +129,16 @@ async function checkCardSizes(page: Page, expected: string, icon: boolean, peak?
     await expect(row).toHaveText(expected);
     await expect(row.locator("svg")).toHaveCount(icon ? 1 : 0);
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await row.evaluate(el => {
+      const rate = el.lastElementChild!;
+      const range = document.createRange();
+      range.selectNodeContents(rate);
+      return range.getBoundingClientRect().width <= rate.getBoundingClientRect().width;
+    })).toBe(true);
+    const box = (await row.boundingBox())!;
+    const kind = (await card.locator("[data-icon]").boundingBox())!;
+    expect(box.x + box.width).toBeLessThan((await card.getByTestId("gauge").boundingBox())!.x);
+    expect(kind.x + kind.width <= box.x || kind.y + kind.height <= box.y).toBe(true);
     if (peak) {
       await card.hover();
       await expect(page.getByRole("tooltip")).toContainText(peak);
@@ -141,7 +151,7 @@ test("a five-digit percentage keeps priority over a million-scale rate at both s
     ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 10000 }], edges: [],
     workload: { ...nineParts.workload, requestsPerUser: 20000 },
   });
-  await checkCardSizes(page, "12k% 1.2M/s", true, "Receives 1,157,407 requests per second at peak.");
+  await checkCardSizes(page, "frontend", "12k% 1.2M/s", true, "Receives 1,157,407 requests per second at peak.");
 });
 
 for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
@@ -149,6 +159,8 @@ for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
   ["7235% 578.7M/s", 10_000_000, 100000, 50, 7_999_000, true],
   ["1158% 11.6K/s", 1_000_500, 200, 5, 1000, true],
   ["100M% 578.7M/s", 10_000_000, 100000, 50, 579, true],
+  ["1200B% 578.7M/s", 10_000_000, 100000, 50, 0.05, true],
+  ["100% 578.7M/s", 10_000_000, 100000, 50, 579_000_000, true],
   ["83% 578.7M/s", 10_000_000, 100000, 50, 700_000_000, true],
   ["58% 578.7M/s", 10_000_000, 100000, 50, 1_000_000_000, false],
 ] as const) {
@@ -159,9 +171,39 @@ for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
     });
     // 0.04em per character adds at least 6% to these tabular labels.
     await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.04em }' });
-    await checkCardSizes(page, expected, icon);
+    await checkCardSizes(page, "frontend", expected, icon);
   });
 }
+
+// Behind a queue, even a four-digit peak can have a calm or near-limit average.
+for (const [capacity, expected, icon] of [[7_999_000, "7235% 578.7M/s", true], [10_000_000, "5787% 578.7M/s", false]] as const) {
+  for (const spacing of ["normal", "0.04em"]) {
+    test(`queued peak ${expected} fits at both sizes with ${spacing} spacing`, async ({ page }) => {
+      const [frontend, queue, worker] = [nineParts.nodes[0], nineParts.nodes[7], nineParts.nodes[8]];
+      await open(page, {
+        ...nineParts,
+        nodes: [frontend, { ...queue, x: 350, y: 100 }, { ...worker, x: 700, y: 100, units: 1, capacity }],
+        edges: [{ id: "in", source: "frontend", target: "queue" }, { id: "out", source: "queue", target: "worker" }],
+        workload: { ...nineParts.workload, dau: 5_000_000, requestsPerUser: 100000, peakFactor: 100 },
+      });
+      await page.addStyleTag({ content: `[data-row="status"] > span { letter-spacing: ${spacing} }` });
+      await expect(node(page, "worker").getByTestId("canvas-card")).toHaveAttribute("data-status", icon ? "warn" : "calm");
+      await checkCardSizes(page, "worker", expected, icon);
+    });
+  }
+}
+
+test("the rate returns when the percentage no longer needs the whole row", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 7_999_000 }], edges: [],
+    workload: { ...nineParts.workload, dau: 10_000_000, requestsPerUser: 100000, peakFactor: 50 },
+  });
+  const row = status(page, "frontend");
+  const wide = await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 5px }' });
+  await expect(row).toHaveText("7235%");
+  await wide.evaluate(el => { el.textContent = ""; });
+  await expect(row).toHaveText("7235% 578.7M/s");
+});
 
 for (const mode of ["pointer", "keyboard"]) {
   test(`delete with the tooltip open by ${mode}`, async ({ page }) => {

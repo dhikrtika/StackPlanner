@@ -59,6 +59,22 @@ body .react-flow .react-flow__edge.selectable:focus-visible {
   outline: none;
 }
 
+/* Long traffic rows use the space below the 36 × 28 component icon. */
+.card-content:has([data-wide]) {
+  [data-icon] {
+    align-self: flex-start;
+    margin-top: 8px;
+  }
+
+  [data-row="name"] {
+    min-height: 34px;
+  }
+
+  [data-row="status"] {
+    margin-left: -40px;
+  }
+}
+
 .react-flow {
   --xy-edge-stroke: var(--color-control);
   --xy-edge-stroke-selected: var(--color-ink);

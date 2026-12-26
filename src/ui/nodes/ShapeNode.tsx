@@ -59,18 +59,31 @@ export function cardDescription(data: CardData, card: CardTraffic | undefined) {
   return words.join(", ");
 }
 
-// Measure in card pixels, independent of the viewport transform and font loading.
+// Compare both widths in the same viewport, keeping fractional glyph widths.
 function Rate({ rate }: { rate: number }) {
   const slot = useRef<HTMLSpanElement>(null);
   const text = rateLabel(rate);
   useLayoutEffect(() => {
     const el = slot.current!;
-    const observer = new ResizeObserver(() => {
+    const range = document.createRange();
+    const overflows = () => range.getBoundingClientRect().width > el.getBoundingClientRect().width;
+    const fit = () => {
       el.textContent = text;
-      if (el.scrollWidth > el.clientWidth) el.textContent = "";
-    });
+      range.selectNodeContents(el);
+      // Try beside the component icon, then use the space below it.
+      el.removeAttribute("data-wide");
+      if (!overflows()) return;
+      el.setAttribute("data-wide", "");
+      if (overflows()) el.textContent = "";
+    };
+    // Widening the row also resizes the slot. Fit outside the observer callback.
+    let frame: number;
+    const observer = new ResizeObserver(() => { frame = requestAnimationFrame(fit); });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [text]);
   return <span ref={slot} className="h-4 min-w-0 flex-1 overflow-hidden text-xs font-normal text-muted" />;
 }
@@ -97,7 +110,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
       className={`pointer-events-auto relative origin-top-left rounded bg-surface ${color}`}
       style={{ width, height, transform: `scale(${1 / zoom})` }}
     >
-      <div className="flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
+      <div className="card-content flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
         <KindIcon kind={data.componentKind} />
         <div className={`flex flex-col text-ink ${small ? "" : "gap-px"}`} style={{ width: text }}>
           <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card leading-[1.125rem]"}`}>{name}</p>
