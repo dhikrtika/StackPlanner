@@ -700,3 +700,77 @@ test("a circle keeps the paid Supabase fee with prices and only the zero estimat
   await expect(breakdown.getByText(/Supabase/).locator("../..")).toContainText("$351.00");
   await expect(page.getByTestId("summary-total")).toHaveText("$351.00");
 });
+
+test("longer targets add a bar tab stop without resizing the window", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 768 });
+  await open(page, budget);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const overflow = () => bar.evaluate(el => el.scrollWidth > el.clientWidth);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await overflow()).toBe(false);
+  expect(await bar.evaluate(el => el.tabIndex)).toBe(-1);
+  await bar.getByLabel("Fullest part, max").fill("83.3333332");
+  const cost = bar.getByLabel("Monthly cost, max");
+  await cost.fill("495.999999");
+  await cost.blur();
+  await expect.poll(overflow).toBe(true);
+  await bar.getByRole("textbox").first().focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(bar).toBeFocused();
+});
+
+test("the gap after the first part scales with the text", async ({ page }) => {
+  await open(page, budget);
+  const name = page.getByLabel("Simulation", { exact: true }).getByText("SQL database", { exact: true });
+  await expect(name).toHaveCSS("margin-right", "3px");
+  await page.evaluate(() => document.documentElement.style.fontSize = "200%");
+  await expect(name).toHaveCSS("margin-right", "6px");
+});
+
+for (const [width, height] of [[1440, 900], [1024, 768]]) for (const font of [100, 200]) {
+  test(`slider focus follows the knob at ${width} with ${font}% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, budget);
+    await page.evaluate(size => document.documentElement.style.fontSize = size + "%", font);
+    const bar = page.getByLabel("Simulation", { exact: true });
+    const slider = bar.getByRole("slider");
+    const knob = slider.locator("..").locator("svg");
+    const reads = bar.getByRole("textbox", { name: "Reads" });
+    const checkRing = async () => {
+      await expect(slider).toBeFocused();
+      await expect(slider).toHaveCSS("outline-style", "none");
+      await expect(knob).toHaveCSS("outline-style", "solid");
+      await expect(knob).toHaveCSS("outline-width", "2px");
+      const ring = await knob.evaluate(el => {
+        const style = getComputedStyle(el);
+        const extra = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        return { left: left - extra, right: right + extra, top: top - extra, bottom: bottom + extra };
+      });
+      const box = (await bar.boundingBox())!;
+      const field = (await reads.boundingBox())!;
+      expect(ring.left).toBeGreaterThanOrEqual(Math.max(0, box.x));
+      expect(ring.right).toBeLessThanOrEqual(Math.min(width, box.x + box.width));
+      expect(ring.top).toBeGreaterThanOrEqual(Math.max(box.y, field.y + field.height));
+      expect(ring.bottom).toBeLessThanOrEqual(Math.min(height, box.y + box.height));
+    };
+    await reads.focus();
+    await page.keyboard.press("Tab");
+    for (const key of ["Home", "End"]) {
+      await page.keyboard.press(key);
+      await checkRing();
+      await shot(page, `slider-${width}-${font}-${key}`);
+    }
+    await bar.getByLabel("Daily users", { exact: true }).fill("31623");
+    await reads.focus();
+    await page.keyboard.press("Tab");
+    await checkRing();
+    await shot(page, `slider-${width}-${font}-middle`);
+    await page.emulateMedia({ forcedColors: "active" });
+    await reads.fill("200%");
+    await page.keyboard.press("Tab");
+    await expect(bar.getByRole("alert")).toBeVisible();
+    await checkRing();
+    expect(await knob.evaluate(el => getComputedStyle(el).outlineColor === getComputedStyle(el).stroke)).toBe(true);
+  });
+}
