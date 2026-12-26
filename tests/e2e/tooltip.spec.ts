@@ -307,6 +307,15 @@ test("forced colors keep the gauge level and limit visible", async ({ page }) =>
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/contrast.png" });
 });
 
+test("million-dollar cards speak the full monthly cost", async ({ page }) => {
+  const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
+  const workload = { ...defaults.workload, dau: 1_000_000, aiCallsPerUser: 12, tokensIn: 760, tokensOut: 1000 };
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, workload, nodes: [node] });
+  await page.goto("/app");
+  await expect(page.getByTestId("node-cost")).toHaveText("$3.11M");
+  await expect(page.locator(".react-flow__node")).toHaveAccessibleName(`${name}, LLM, no limit, 3,110,400 dollars a month`);
+});
+
 test("token services explain usage and speak the rounded card price", async ({ page }) => {
   const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node] });
