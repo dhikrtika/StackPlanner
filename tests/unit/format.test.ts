@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dauToSlider, formatCardCost, formatCost, formatCount, formatDauShort, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau } from "@/core/format";
+import { dauToSlider, formatCardCost, formatCost, formatCount, formatShortCount, formatPercent, formatUSD, parseAmount, roundAbout, sliderToDau, stepDau, formatAmount } from "@/core/format";
 
 describe("formatUSD", () => {
   it("formats costs with two decimals", () => {
@@ -69,8 +69,9 @@ describe("DAU and percent formatting", () => {
     [10_000, "10k"],
     [100_000, "100k"],
     [1_000_000, "1M"],
-  ])("formatDauShort(%s) = %s", (input, expected) => {
-    expect(formatDauShort(input)).toBe(expected);
+    [1_157_407_407, "1.2B"],
+  ])("formatShortCount(%s) = %s", (input, expected) => {
+    expect(formatShortCount(input)).toBe(expected);
   });
 
   it("formats percents", () => {
@@ -131,4 +132,27 @@ it.each([
   [19.51, "$19.51"], [2236.44, "$2,236.44"], [1_234_567, "$1.23M"],
 ])("formats %s for the card", (amount, expected) => {
   expect(formatCardCost(amount)).toBe(expected);
+});
+
+it("moves to each adjacent two-digit value in both directions", () => {
+  for (let step = 10; step <= 100_000; step *= 10) {
+    for (let n = 10; n < 100; n++) {
+      expect(stepDau(n * step, 1)).toBe((n + 1) * step);
+      expect(stepDau((n + 1) * step, -1)).toBe(n * step);
+    }
+  }
+  expect(stepDau(1_001, -1)).toBe(1_000);
+  expect(stepDau(1_099, 1)).toBe(1_100);
+  expect(dauToSlider(25_000_000, 100, 10_000_000)).toBe(1_000);
+});
+
+it("shows loaded numbers without applying editing limits or percent noise", () => {
+  expect(formatAmount(25_000_000)).toBe("25,000,000");
+  expect(formatAmount(0.57, "%")).toBe("57%");
+  expect(formatAmount(0.805, "%")).toBe("80.5%");
+  expect(formatAmount(5.125, "x")).toBe("5.125x");
+  expect(parseAmount("5x", "x")).toBe(5);
+  expect(parseAmount("80.5%", "%")).toBe(0.805);
+  expect(parseAmount("57", "%")).toBe(0.57);
+  expect(parseAmount("80%", "x")).toBeNull();
 });

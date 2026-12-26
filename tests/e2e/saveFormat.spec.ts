@@ -36,7 +36,7 @@ for (const [i, text] of [v1, v2].entries()) {
   });
 }
 
-test("all kinds open with four palette choices and a saved DAU above the editing limit", async ({ page }) => {
+test("all kinds open with four palette choices and daily users at the editing limit", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await open(page, JSON.stringify(full));
@@ -46,19 +46,19 @@ test("all kinds open with four palette choices and a saved DAU above the editing
   await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(4);
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   await expect(page.getByTestId("canvas").getByText(full.edges[0].label, { exact: true })).toHaveCount(0);
-  const input = page.getByRole("textbox", { name: "Daily active users" });
+  const input = page.getByRole("textbox", { name: "Daily users" });
   await expect(input).toHaveValue("10,000,000");
   await input.focus();
   await input.blur();
   expect(await read(page)).toEqual(full);
   await input.fill("2000000");
   await input.press("Enter");
-  await expect(input).toHaveValue("1,000,000");
+  await expect(input).toHaveValue("2,000,000");
   const slider = page.getByRole("slider");
   await slider.press("Home");
   await expect(input).toHaveValue("100");
   await slider.press("End");
-  await expect(input).toHaveValue("1,000,000");
+  await expect(input).toHaveValue("10,000,000");
   expect(errors).toEqual([]);
 });
 

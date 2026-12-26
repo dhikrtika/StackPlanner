@@ -141,7 +141,7 @@ for (const view of ["builder", "shared"]) {
       await expect(first).not.toHaveClass(/selected|draggable/);
     } else {
       const strip = page.getByTestId("inspector");
-      await expect(strip).toContainText(`Supabase Free runs out of database space first, at about 4,200 DAU.`);
+      await expect(strip).toContainText(`Supabase Free runs out of database space first, at about 4,200 daily users.`);
       expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await first.hover();
       await first.click();
@@ -332,7 +332,7 @@ test("open details follow viewport movement and user changes, then release the d
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.goto("/app");
   const node = page.locator('.react-flow__node:not([data-id="input"])').first();
-  const users = page.getByRole("textbox", { name: "Daily active users" });
+  const users = page.getByRole("textbox", { name: "Daily users" });
   await users.fill("1000");
   const previous = await node.getAttribute("aria-describedby");
   await node.hover();

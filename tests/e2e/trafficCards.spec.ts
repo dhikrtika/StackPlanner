@@ -154,7 +154,7 @@ for (const mode of ["pointer", "keyboard"]) {
 
 test("Escape discards a valid draft in both simulation fields", async ({ page }) => {
   await open(page, nineParts);
-  for (const name of ["Daily active users", "req/user/day"]) {
+  for (const name of ["Daily users", "Requests each"]) {
     const field = page.getByRole("textbox", { name });
     const before = await field.inputValue();
     await field.fill("700");
@@ -166,11 +166,100 @@ test("Escape discards a valid draft in both simulation fields", async ({ page })
 test("the summary and details explain the first speed limit and fixed prices", async ({ page }) => {
   await open(page, nineParts);
   const panel = page.getByTestId("inspector");
-  await expect(panel).toContainText("SQL database reaches its limit of 500 requests per second first, at about 1,200,000 DAU.");
+  await expect(panel).toContainText("SQL database reaches its limit of 500 requests per second first, at about 1,200,000 daily users.");
   await expect(page.getByTestId("summary-count")).toHaveText("9 services");
   await expect(page.getByLabel("Where the total comes from")).toContainText("$496.00");
   await expect(page.getByTestId("total-cost")).toHaveText("$496.00");
   await panel.getByRole("button", { name: /SQL database.*Custom/ }).click();
   await expect(panel).toContainText("417 of 500 requests per second");
-  await expect(panel).toContainText("Breaks at ~1,200,000 DAU");
+  await expect(panel).toContainText("Breaks at ~1,200,000 daily users");
+});
+
+test("traffic controls line up and persist changes to routed peak traffic", async ({ page }) => {
+  await open(page, nineParts);
+  const bar = page.getByRole("contentinfo", { name: "Simulation" });
+  await expect(bar).toContainText("1,157 req/s");
+  expect(await bar.boundingBox()).toMatchObject({ y: 792, height: 108 });
+  for (const [name, x, width] of [
+    ["Daily users", 24, 106], ["Requests each", 142, 92], ["Peak", 246, 58], ["Reads", 316, 64],
+  ] as const) {
+    expect(await bar.getByText(name, { exact: true }).boundingBox()).toMatchObject({ x, y: 806 });
+    expect(await bar.getByRole("textbox", { name }).boundingBox()).toMatchObject({ x, y: 827, width, height: 36 });
+  }
+  const reads = bar.getByLabel("Reads");
+  const peak = bar.getByLabel("Peak");
+  await reads.fill("50%");
+  await reads.press("Enter");
+  await expect(status(page, "sql")).toContainText("694/s");
+  await peak.fill("2.5x");
+  await peak.blur();
+  await expect(status(page, "sql")).toContainText("347/s");
+  await page.reload();
+  await expect(peak).toHaveValue("2.5x");
+  await expect(reads).toHaveValue("50%");
+  await expect(status(page, "sql")).toContainText("347/s");
+});
+
+test("invalid traffic stays in the field and never changes the saved load", async ({ page }) => {
+  await open(page, nineParts);
+  const bar = page.getByRole("contentinfo", { name: "Simulation" });
+  const saved = () => page.evaluate(() => localStorage.getItem("stackplanner:project"));
+  const before = await saved();
+  for (const [name, text, range] of [
+    ["Daily users", "10000001", "0 to 10,000,000"], ["Requests each", "", "0 to 100,000"],
+    ["Peak", "0.99x", "1 to 100"], ["Reads", "101%", "0 to 100%"],
+    ["Reads", "-1", "0 to 100%"], ["Peak", "abc", "1 to 100"],
+  ]) {
+    const field = bar.getByRole("textbox", { name });
+    const previous = await field.inputValue();
+    await field.fill(text);
+    await field.press("Enter");
+    await expect(field).toHaveValue(text);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(name + ": " + range + ".");
+    await expect(bar.getByRole("alert")).toHaveText(name + ": " + range + ".");
+    await expect(bar.getByRole("slider")).toBeHidden();
+    await expect(status(page, "sql")).toContainText("417/s");
+    expect(await saved()).toBe(before);
+    await field.press("Escape");
+    await expect(field).toHaveValue(previous);
+    await expect(bar.getByRole("slider")).toBeVisible();
+  }
+});
+
+test("slider keys work across decades and focusing preserves small loads and decimals", async ({ page }) => {
+  await open(page, { ...nineParts, workload: { ...nineParts.workload, dau: 50, readShare: 0.805 } });
+  const users = page.getByRole("textbox", { name: "Daily users" });
+  const slider = page.getByRole("slider");
+  await users.focus();
+  await users.blur();
+  await expect(users).toHaveValue("50");
+  await expect(slider).toHaveValue("0");
+  await expect(page.getByLabel("Reads")).toHaveValue("80.5%");
+  await expect(page.getByText("<1 req/s", { exact: true })).toBeVisible();
+  await users.fill("1k");
+  await users.press("Enter");
+  for (const [key, expected] of [
+    ["ArrowRight", "1,100"], ["ArrowLeft", "1,000"], ["ArrowDown", "990"], ["ArrowUp", "1,000"],
+    ["End", "10,000,000"], ["ArrowLeft", "9,900,000"], ["Home", "100"], ["ArrowRight", "110"],
+  ]) {
+    await slider.press(key);
+    await expect(users).toHaveValue(expected);
+    await expect(slider).toHaveAttribute("aria-valuetext", expected + " daily users");
+  }
+});
+
+test("maximum traffic fits the compact bar", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await open(page, nineParts);
+  const bar = page.getByRole("contentinfo", { name: "Simulation" });
+  for (const [name, text] of [["Daily users", "10M"], ["Requests each", "100k"], ["Peak", "100"], ["Reads", "100"]]) {
+    const field = bar.getByRole("textbox", { name });
+    await field.fill(text);
+    await field.press("Enter");
+    expect(await field.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await expect(bar.getByTitle("1,157,407,407 req/s")).toHaveText("1.2B req/s");
+  await expect(bar).not.toContainText(/Infinity|NaN/);
+  expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

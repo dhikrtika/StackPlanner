@@ -5,7 +5,7 @@ import { WORKLOAD_MAX } from "../../src/shared/constants";
 
 const card = (page: Page, kind: string) => page.locator(`[data-testid="canvas-card"][data-kind="${kind}"]`);
 const total = (page: Page) => page.getByTestId("total-cost");
-const dauInput = (page: Page) => page.getByRole("textbox", { name: "Daily active users" });
+const dauInput = (page: Page) => page.getByRole("textbox", { name: "Daily users" });
 
 async function setDau(page: Page, value: string) {
   await dauInput(page).fill(value);
@@ -34,16 +34,16 @@ test("pick a service, scale traffic, find the bottleneck and switch plan", async
   await setDau(page, "5k");
   await expect(dauInput(page)).toHaveValue("5,000");
   await expect(card(page, "database")).toHaveAttribute("data-status", "over");
-  await expect(page.getByTestId("node-summary")).toContainText("Breaks at ~4,200 DAU");
+  await expect(page.getByTestId("node-summary")).toContainText("Breaks at ~4,200 daily users");
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect(page.getByTestId("bottleneck-banner")).toHaveCount(0);
   await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByTestId("inspector")).toContainText("Supabase Free runs out of database space first, at about 4,200 DAU.");
-  await expect(page.getByTestId("inspector").locator(".tabular-nums").filter({ hasText: "4,200 DAU" })).toBeVisible();
+  await expect(page.getByTestId("inspector")).toContainText("Supabase Free runs out of database space first, at about 4,200 daily users.");
+  await expect(page.getByTestId("inspector").locator(".tabular-nums").filter({ hasText: "4,200 daily users" })).toBeVisible();
   await card(page, "database").click();
   const over = await card(page, "database").locator('[data-row="status"] svg').innerHTML();
   await expect(page.getByTestId("node-summary").locator("svg").first()).toHaveJSProperty("innerHTML", over);
-  await expect(page.getByTestId("breaking-label")).toHaveText("4.2k");
+  await expect(page.getByTestId("breaking-label")).toHaveCount(0);
   await expect(total(page)).toHaveText("$25.00");
   await expect(page.getByLabel("Where this number comes from")).toContainText(
     "100,000 requests/day × 30 days × 0.0002 MB = 600 MB",
@@ -90,8 +90,8 @@ test("the log slider and the assumptions drive the AI cost", async ({ page }) =>
   await expect(total(page)).toHaveText("$310.50");
   await expect(page.getByTestId("inspector")).toContainText("no free tier, pay per token");
 
-  // Halfway along the log slider is 10,000 DAU.
-  await page.getByRole("slider", { name: /Daily active users/ }).fill("500");
+  // 40% along the log slider is 10,000 DAU.
+  await page.getByRole("slider", { name: /Daily users/ }).fill("400");
   await expect(dauInput(page)).toHaveValue("10,000");
   await expect(total(page)).toHaveText("$3,105.00");
 
@@ -99,10 +99,12 @@ test("the log slider and the assumptions drive the AI cost", async ({ page }) =>
   await page.getByRole("textbox", { name: "AI calls per user" }).press("Enter");
   await expect(total(page)).toHaveText("$1,035.00");
 
-  // Junk input is ignored and the last good value stays.
+  // Keep the refused draft and the last good cost.
   await page.getByRole("textbox", { name: "Tokens in" }).fill("lots");
   await page.getByRole("textbox", { name: "Tokens in" }).press("Enter");
-  await expect(page.getByRole("textbox", { name: "Tokens in" })).toHaveValue("800");
+  await expect(page.getByRole("textbox", { name: "Tokens in" })).toHaveValue("lots");
+  await expect(panel.getByRole("alert")).toHaveText("Tokens in: 0 to 2,000,000.");
+  await expect(total(page)).toHaveText("$1,035.00");
 });
 
 const studyBuddy = (dau: number) => ({
@@ -259,7 +261,7 @@ for (const [width, height] of [
     await page.getByTestId("inspector").getByRole("button", { name: /Gemini/ }).first().click();
     // Simulation and AI fields: whole numbers in the boxes, one row, nothing touching or leaving the window.
     for (const [name, value] of [
-      ["req/user/day", "100,000"],
+      ["Requests each", "100,000"],
       ["AI calls per user", "10,000"],
       ["Tokens in", "2,000,000"],
       ["Tokens out", "2,000,000"],
@@ -281,7 +283,7 @@ for (const [width, height] of [
       expect.soft(row[row.length - 1][1], "the bar ends inside the window").toBeLessThanOrEqual(width - 20);
     }
     expect.soft(await textOutside(bar)).toEqual([]);
-    for (const text of ["req/user/day", "Total per month"]) {
+    for (const text of ["Requests each", "Total per month"]) {
       expect.soft((await bar.getByText(text, { exact: true }).boundingBox())!.height, `${text} is one line`).toBeLessThan(20);
     }
     expect.soft((await total(page).boundingBox())!.height, "the total is one line").toBeLessThan(40);
@@ -310,7 +312,7 @@ for (const [width, height] of [
 
 test("a very large cost is shortened everywhere, with the exact amount in its title", async ({ page }) => {
   await page.goto("/app");
-  const project = { ...largestStack, nodes: [...largestStack.nodes.filter((n) => n.id === "gemini-flash"), source], edges: [feed("gemini-flash")] };
+  const project = { ...largestStack, workload: { ...WORKLOAD_MAX, dau: 1_000_000 }, nodes: [...largestStack.nodes.filter((n) => n.id === "gemini-flash"), source], edges: [feed("gemini-flash")] };
   await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.reload();
 

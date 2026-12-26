@@ -26,7 +26,7 @@ test("builder text uses Hanken Grotesk at 12px or larger before canvas zoom", as
   const labels = await checkFonts(page);
   expect(labels).toContain("StackPlanner");
   expect(labels).toContain("Database");
-  expect(labels).toContain("Daily active users");
+  expect(labels).toContain("Daily users");
 });
 
 test("two-line palette buttons have room for both labels", async ({ page }) => {
