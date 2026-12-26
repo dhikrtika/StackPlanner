@@ -23,44 +23,44 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
   const b = cost.bottleneck;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <header className="flex items-start justify-between">
         <div>
-          <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-zinc-500">Project summary</p>
-          <h2 className="text-[15px] font-semibold text-zinc-900">Your stack</h2>
+          <p className="text-xs font-medium text-muted">Project summary</p>
+          <h2 className="text-panel text-ink">Your stack</h2>
         </div>
-        <span data-testid="summary-count" className="font-mono text-[11px] text-zinc-400">
+        <span data-testid="summary-count" className="tabular-nums text-xs text-muted">
           {configured.length === cost.nodes.length
             ? `${configured.length} ${configured.length === 1 ? "service" : "services"}`
             : `${configured.length} of ${cost.nodes.length} configured`}
         </span>
       </header>
 
-      <section className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2.5">
+      <section className="flex items-center justify-between border-y border-line py-2">
         <div>
-          <p className="text-xs text-zinc-500">Total per month</p>
-          <p className="font-mono text-[11px] text-zinc-500">at {formatCount(dau)} DAU</p>
+          <p className="text-xs text-muted">Total per month</p>
+          <p className="tabular-nums text-xs text-muted">at {formatCount(dau)} DAU</p>
         </div>
-        <p className="font-mono text-2xl font-bold text-zinc-900" data-testid="summary-total">
+        <p className="tabular-nums text-total text-ink" data-testid="summary-total">
           <Cost amount={cost.total} />
         </p>
       </section>
 
       {nodes.length === 0 ? (
-        <p className="text-[13px] text-zinc-500">Add building blocks to the canvas to see what your stack costs.</p>
+        <p className="text-body text-muted">Add building blocks to the canvas to see what your stack costs.</p>
       ) : configured.length === 0 ? (
-        <p className="text-[13px] text-zinc-500">Select a block and pick its service to see usage and cost.</p>
+        <p className="text-body text-muted">Select a block and pick its service to see usage and cost.</p>
       ) : cost.alert && b?.service && b.limitingMeter && b.breakingDau !== null ? (
-        <p className="flex gap-2 text-[13px] text-zinc-900">
-          <FlameIcon size={14} className="mt-0.5 shrink-0 text-red-600" />
+        <p className="flex gap-2 text-body text-ink">
+          <FlameIcon size={14} className="mt-0.5 shrink-0 text-ink" />
           <span>
             {b.service.name} {b.plan === "free" ? b.service.freePlan : b.service.paidPlan.name} runs out of {b.limitingMeter.runsOutOf}{" "}
             first, at about {formatCount(roundAbout(b.breakingDau))} DAU.
           </span>
         </p>
       ) : (
-        <p className="flex items-center gap-2 text-[13px] text-zinc-900">
-          <CheckIcon size={14} className="shrink-0 text-zinc-600" />
+        <p className="flex items-center gap-2 text-body text-ink">
+          <CheckIcon size={14} className="shrink-0 text-muted" />
           {configured.some((n) => n.percent !== null)
             ? cost.firstToBreak?.breakingDau
               ? `Every service is inside its limits. First to break: ~${formatDauShort(cost.firstToBreak.breakingDau)} DAU.`
@@ -72,7 +72,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
       {nodes.length > 0 && (
         <section className="flex flex-col">
           <SectionLabel>Cost by service</SectionLabel>
-          <ul className="mt-1.5 divide-y divide-zinc-200 border-t border-zinc-200">
+          <ul className="mt-1.5 divide-y divide-line border-t border-line">
             {cost.nodes.map((r) => {
               const node = nodes.find((n) => n.id === r.nodeId);
               if (!node) return null;
@@ -81,19 +81,19 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
                   <button
                     type="button"
                     onClick={() => selectNode(r.nodeId)}
-                    className="flex w-full items-center gap-2.5 py-1.5 text-left hover:bg-zinc-50"
+                    className="flex h-9 w-full items-center gap-1 rounded px-2 text-left hover:bg-canvas"
                   >
                     <GlyphBox kind={node.data.kind} size={24} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-zinc-900">{node.data.label}</span>
-                      <span className="block truncate text-[11px] text-zinc-500">{r.service ? planLine(r, true) : "No service yet"}</span>
+                      <span className="block truncate text-strong text-ink">{node.data.label}</span>
+                      <span className="block truncate text-xs text-muted">{r.service ? planLine(r, true) : "No service yet"}</span>
                     </span>
                     <span className="flex flex-col items-end">
-                      <span className="font-mono text-xs font-medium text-zinc-900">{r.service ? <Cost amount={r.cost} /> : "—"}</span>
+                      <span className="tabular-nums text-xs font-medium text-ink">{r.service ? <Cost amount={r.cost} /> : "—"}</span>
                       {r.percent !== null ? (
                         <StatusPercent status={r.status} percent={r.percent} />
                       ) : (
-                        r.service && <span className="text-[10px] text-zinc-400">cost only</span>
+                        r.service && <span className="text-xs text-muted">cost only</span>
                       )}
                     </span>
                   </button>
@@ -105,9 +105,9 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
       )}
 
       {configured.length > 0 && (
-        <section className="flex flex-col gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5" aria-label="Where the total comes from">
-          <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-900">
-            <InfoIcon size={13} className="text-zinc-500" /> Where the total comes from
+        <section className="flex flex-col gap-1.5 border-t border-line pt-2" aria-label="Where the total comes from">
+          <h3 className="flex items-center gap-1.5 text-strong text-ink">
+            <InfoIcon size={13} className="text-muted" /> Where the total comes from
           </h3>
           {ai.length > 0 && (
             <Row
@@ -124,13 +124,13 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
               value={formatUSD(0)}
             />
           )}
-          <div className="border-t border-zinc-200 pt-1.5">
+          <div className="border-t border-line pt-1.5">
             <Row label="Total" value={<Cost amount={cost.total} />} strong />
           </div>
         </section>
       )}
 
-      {nodes.length > 0 && <p className="text-[11px] text-zinc-400">Select a node to see its own formula.</p>}
+      {nodes.length > 0 && <p className="text-xs text-muted">Select a node to see its own formula.</p>}
     </div>
   );
 }

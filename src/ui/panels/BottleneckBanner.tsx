@@ -15,12 +15,12 @@ export function BottleneckBanner() {
       <p
         role="status"
         data-testid="bottleneck-banner"
-        className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-[13px] text-zinc-900 shadow-[0_1px_2px_rgba(24,24,27,.05)]"
+        className="flex items-center gap-2 rounded border border-line bg-surface px-3 py-1.5 text-body text-ink"
       >
-        <FlameIcon size={13} className="shrink-0 text-red-600" />
+        <FlameIcon size={13} className="shrink-0 text-ink" />
         <span>
           {s.name} {plan} runs out of {bottleneck.limitingMeter.runsOutOf} first, at about{" "}
-          <span className="font-mono text-xs font-medium text-red-600">
+          <span className="tabular-nums text-xs font-medium text-ink">
             {formatCount(roundAbout(bottleneck.breakingDau))} DAU
           </span>
         </span>

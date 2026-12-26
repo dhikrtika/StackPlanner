@@ -16,7 +16,7 @@ export const SERVICE_SELECT_ID = "service-select";
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
-/** Characters of 11px mono that fit on one line of the formula box. */
+/** Character budget for a single formula row. */
 const ROW_CHARS = 38;
 
 /** "Free tier: 500 MB · 460 MB over". When that is too long for one line, the right side drops the unit it shares with the limit. */
@@ -42,8 +42,8 @@ function sourceHost(url: string): string {
 
 function Source({ service }: { service: ServiceDef }) {
   return (
-    <p className="text-[11px] text-zinc-400">
-      <a href={service.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-zinc-900 hover:underline">
+    <p className="text-xs text-muted">
+      <a href={service.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-ink hover:underline">
         {sourceHost(service.sourceUrl)} <ExternalIcon size={10} />
       </a>{" "}
       · checked {MONTH.format(new Date(service.checkedAt))}
@@ -54,9 +54,9 @@ function Source({ service }: { service: ServiceDef }) {
 function SummaryLine({ result }: { result: NodeResult }) {
   const style = STATUS_STYLE[result.status];
   return (
-    <span className={`flex items-center gap-1.5 text-[13px] font-medium ${style.text}`}>
-      {result.status === "over" && <XCircleIcon size={13} />}
-      {result.status === "warn" && <TriangleIcon size={13} />}
+    <span className="flex items-center gap-1.5 text-strong">
+      {result.status === "over" && <XCircleIcon className={style.text} size={13} />}
+      {result.status === "warn" && <TriangleIcon className={style.text} size={13} />}
       {result.status === "calm" && <CheckIcon size={13} />}
       {summaryLine(result)}
     </span>
@@ -65,7 +65,7 @@ function SummaryLine({ result }: { result: NodeResult }) {
 
 function PlanToggle({ service, plan, onChange }: { service: ServiceDef; plan: PlanChoice; onChange: (plan: PlanChoice) => void }) {
   if (service.freePlan === undefined) {
-    return <p className="text-xs text-zinc-500">{service.paidPlan.name} · no free tier, pay per token</p>;
+    return <p className="text-xs text-muted">{service.paidPlan.name} · no free tier, pay per token</p>;
   }
   const options: { id: PlanChoice; name: string; price: string }[] = [
     { id: "free", name: service.freePlan, price: "$0" },
@@ -76,7 +76,7 @@ function PlanToggle({ service, plan, onChange }: { service: ServiceDef; plan: Pl
     },
   ];
   return (
-    <div role="radiogroup" aria-label="Plan" className="grid grid-cols-2 gap-0.5 rounded-lg bg-zinc-100 p-0.5">
+    <div role="radiogroup" aria-label="Plan" className="grid grid-cols-2 gap-2">
       {options.map((o) => (
         <button
           key={o.id}
@@ -84,12 +84,12 @@ function PlanToggle({ service, plan, onChange }: { service: ServiceDef; plan: Pl
           role="radio"
           aria-checked={plan === o.id}
           onClick={() => onChange(o.id)}
-          className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] ${
-            plan === o.id ? "bg-white font-medium text-zinc-900 shadow-[0_1px_2px_rgba(24,24,27,.05)]" : "text-zinc-500 hover:text-zinc-900"
+          className={`flex h-9 items-center justify-between gap-1 rounded border px-2 text-strong ${
+            plan === o.id ? "border-ink bg-ink text-surface forced-colors:border-2" : "border-control bg-surface text-ink hover:border-ink"
           }`}
         >
           <span className="truncate">{o.name}</span>
-          <span className="font-mono text-[11px] text-zinc-400">{o.price}</span>
+          <span className="tabular-nums text-xs font-medium">{o.price}</span>
         </button>
       ))}
     </div>
@@ -108,22 +108,22 @@ function Meters({ result, dau }: { result: NodeResult; dau: number }) {
         const status = m.percent === null ? "none" : m === result.limitingMeter ? result.status : statusFor(m.percent);
         const main = m === result.limitingMeter || capped.length === 1;
         const usage = (
-          <span className={`font-medium ${status === "none" ? "text-zinc-900" : STATUS_STYLE[status].text}`}>
+          <span className="font-medium text-ink">
             {formatQuantity(m.usage, m.unit)}
           </span>
         );
         const limit = m.limit !== null && (
-          <span className="text-zinc-400">
+          <span className="text-muted">
             {" "}
             / {formatQuantity(m.limit, m.unit)}
           </span>
         );
         return (
           <div key={m.id}>
-            <div className="flex items-center justify-between gap-2 text-[13px] text-zinc-900">
+            <div className="flex items-center justify-between gap-2 text-body text-ink">
               <span>{m.label}</span>
               {!main && (
-                <span className="ml-auto font-mono text-[11px]">
+                <span className="ml-auto tabular-nums text-xs">
                   {usage}
                   {limit}
                 </span>
@@ -131,8 +131,8 @@ function Meters({ result, dau }: { result: NodeResult; dau: number }) {
               {m.percent !== null && <StatusPercent status={status} percent={m.percent} />}
             </div>
             {main && (
-              <p className="mt-0.5 font-mono text-[11px]">
-                <span className="text-[13px]">{usage}</span>
+              <p className="mt-0.5 tabular-nums text-xs">
+                <span className="text-body">{usage}</span>
                 {limit}
               </p>
             )}
@@ -152,19 +152,19 @@ function Formula({ result }: { result: NodeResult }) {
   const pricedAsPaid = result.plan === "paid" || result.status === "over";
   const credit = service.paidPlan.credit ?? 0;
   return (
-    <section className="flex flex-col gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5" aria-label="Where this number comes from">
-      <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-900">
-        <InfoIcon size={13} className="text-zinc-500" /> Where this number comes from
+    <section className="flex flex-col gap-1.5 border-t border-line pt-2" aria-label="Where this number comes from">
+      <h3 className="flex items-center gap-1.5 text-strong text-ink">
+        <InfoIcon size={13} className="text-muted" /> Where this number comes from
       </h3>
       {meters.map((m) => (
         <div key={m.id} className="flex flex-col gap-1">
-          <p className="font-mono text-[11px] leading-4 text-zinc-600">{m.formula}</p>
+          <p className="tabular-nums text-xs text-muted">{m.formula}</p>
           {m.limit !== null && (
             <LimitRow plan={result.plan} limit={formatQuantity(m.limit, m.unit)} gap={formatQuantity(m.usage - m.limit, m.unit)} over={m.usage > m.limit} />
           )}
         </div>
       ))}
-      <div className="mt-1 flex flex-col gap-1 border-t border-zinc-200 pt-1.5">
+      <div className="mt-1 flex flex-col gap-1 border-t border-line pt-1.5">
         {!pricedAsPaid && <Row label={`${service.freePlan} plan`} value={formatUSD(0)} strong />}
         {pricedAsPaid && (
           <>
@@ -184,7 +184,7 @@ function Formula({ result }: { result: NodeResult }) {
           </>
         )}
       </div>
-      <p className="text-[11px] leading-4 text-zinc-500">
+      <p className="text-xs text-muted">
         Assumes {lowerFirst(meters.map((m) => m.assumption.replace(/^≈ /, "~")).join("; "))}. {service.note}
       </p>
       <Source service={service} />
@@ -202,29 +202,29 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
   const service = result?.service ?? null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <header className="flex items-start gap-3">
         <GlyphBox kind={kind} />
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-zinc-500">{NODE_KIND_META[kind].label}</p>
-          <h2 className="truncate text-[15px] font-semibold text-zinc-900">{node.data.label}</h2>
+          <p className="text-xs font-medium text-muted">{NODE_KIND_META[kind].label}</p>
+          <h2 className="truncate text-panel text-ink">{node.data.label}</h2>
         </div>
-        <button type="button" onClick={() => selectNode(null)} aria-label="Close" className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+        <button type="button" onClick={() => selectNode(null)} aria-label="Close" className="flex size-9 items-center justify-center rounded border border-control bg-surface text-ink hover:bg-tone">
           <CloseIcon size={14} />
         </button>
       </header>
 
       {result && service && (
-        <section className="flex items-start justify-between gap-3 rounded-lg border border-zinc-200 px-3 py-2.5" data-testid="node-summary">
+        <section className="flex items-start justify-between gap-3 border-y border-line py-2" data-testid="node-summary">
           <div className="flex flex-col gap-1">
             <SummaryLine result={result} />
             {result.breakingDau !== null && (
-              <span className="font-mono text-[11px] text-zinc-500">Breaks at ~{formatCount(roundAbout(result.breakingDau))} DAU</span>
+              <span className="tabular-nums text-xs text-muted">Breaks at ~{formatCount(roundAbout(result.breakingDau))} DAU</span>
             )}
           </div>
           <div className="text-right">
-            <p className="font-mono text-xl font-bold text-zinc-900"><Cost amount={result.cost} /></p>
-            <p className="text-[11px] text-zinc-500">per month</p>
+            <p className="tabular-nums text-total text-ink"><Cost amount={result.cost} /></p>
+            <p className="text-xs text-muted">per month</p>
           </div>
         </section>
       )}
@@ -237,7 +237,7 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
             aria-label="Service"
             value={service?.id ?? ""}
             onChange={(e) => setService(node.id, e.target.value === "" ? null : e.target.value)}
-            className="h-9 w-full appearance-none rounded-lg border border-zinc-200 bg-white pl-2.5 pr-8 text-[13px] font-medium text-zinc-900 outline-none focus:border-zinc-900"
+            className="h-9 w-full appearance-none rounded border border-control bg-surface pl-3 pr-8 text-field text-ink focus:border-ink"
           >
             <option value="">Pick a service…</option>
             {options.map((s) => (
@@ -246,11 +246,11 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
               </option>
             ))}
           </select>
-          <ChevronDownIcon size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <ChevronDownIcon size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
         </div>
         {service && result && <PlanToggle service={service} plan={result.plan} onChange={(plan) => setPlan(node.id, plan)} />}
         {!service && (
-          <p className="text-xs text-zinc-500">Pick the real service this block will run on to see its usage and monthly cost.</p>
+          <p className="text-xs text-muted">Pick the real service this block will run on to see its usage and monthly cost.</p>
         )}
       </section>
 

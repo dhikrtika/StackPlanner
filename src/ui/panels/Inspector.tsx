@@ -16,7 +16,7 @@ export function Inspector() {
     <aside
       aria-label="Inspector"
       data-testid="inspector"
-      className="w-80 shrink-0 overflow-y-auto border-l border-zinc-200 bg-white px-4 py-[14px]"
+      className="w-80 shrink-0 overflow-y-auto border-l border-line bg-surface px-4 py-[14px]"
     >
       {node ? (
         <NodeDetails node={node} result={cost.nodes.find((r) => r.nodeId === node.id) ?? null} />

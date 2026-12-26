@@ -28,7 +28,7 @@ function clamp(value: number, max: number): number {
   return Math.min(max, Math.max(0, Math.round(value)));
 }
 
-/** A number box that only commits a valid value, on Enter or blur; Escape restores the current value. */
+/** A number box that only commits a valid value, on Enter or focus loss; Escape restores the current value. */
 function AmountInput({
   value,
   max,
@@ -77,13 +77,13 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
   return (
     <div className="relative w-[300px] min-[1440px]:w-[400px]">
       <div className="relative h-5">
-        <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-zinc-100" />
-        <div className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-zinc-900" style={{ width: fill }} />
+        <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-xs bg-line" />
+        <div className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-xs bg-ink" style={{ width: fill }} />
         {TICKS.map((t) => (
           <span
             key={t}
             aria-hidden
-            className="absolute top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-zinc-300"
+            className="absolute top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 bg-control"
             style={{ left: trackLeft(t) }}
           />
         ))}
@@ -91,7 +91,7 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
           <span
             data-testid="breaking-marker"
             aria-hidden
-            className="absolute top-1/2 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 bg-red-600"
+            className="absolute top-1/2 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 bg-status-over"
             style={{ left: trackLeft(breakingDau) }}
           />
         )}
@@ -107,7 +107,7 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
           className="dau-slider absolute inset-0 h-5 w-full"
         />
       </div>
-      <div className="relative mt-1 h-3 font-mono text-[10px] text-zinc-400">
+      <div className="relative mt-1 h-4 text-xs tabular-nums text-muted">
         {TICKS.filter((t) => !showMarker || Math.abs(Math.log10(t / breakingDau)) > LABEL_CLEARANCE).map((t) => (
           <span key={t} className="absolute -translate-x-1/2" style={{ left: trackLeft(t) }}>
             {formatDauShort(t)}
@@ -116,7 +116,7 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
         {showMarker && (
           <span
             data-testid="breaking-label"
-            className="absolute -translate-x-1/2 bg-white px-0.5 font-medium text-red-600"
+            className="absolute -translate-x-1/2 bg-surface font-medium text-status-over"
             style={{ left: trackLeft(breakingDau) }}
           >
             {formatDauShort(breakingDau)}
@@ -140,45 +140,45 @@ export function SimulationBar() {
   const { total, breakingDau } = useCost();
 
   return (
-    <footer className="flex h-20 shrink-0 items-center gap-6 border-t border-zinc-200 bg-white px-5" aria-label="Simulation">
+    <footer className="flex h-20 shrink-0 items-center gap-4 border-t border-line bg-surface min-[1440px]:gap-6 px-5" aria-label="Simulation">
       <div className="flex flex-col gap-1">
-        <span className="flex items-center gap-1.5 text-xs text-zinc-500">
+        <span className="flex items-center gap-1.5 text-xs text-muted">
           <UsersIcon size={12} /> Daily active users
         </span>
-        <label className="flex h-[30px] w-[136px] items-center gap-0.5 rounded-md border border-zinc-300 bg-white pl-2 pr-2.5 focus-within:border-zinc-900">
+        <label className="dau-field flex h-9 w-[136px] items-center gap-0.5 rounded border border-control bg-surface pl-2 pr-2.5 focus-within:border-ink">
           <AmountInput
             label="Daily active users"
             value={workload.dau}
             max={WORKLOAD_MAX.dau}
             onCommit={(dau) => setWorkload({ dau })}
-            className="w-full min-w-0 bg-transparent font-mono text-[17px] font-medium text-zinc-900 outline-none"
+            className="w-full min-w-0 bg-surface text-field tabular-nums text-ink"
           />
-          <PencilIcon size={11} className="shrink-0 text-zinc-400" />
+          <PencilIcon size={11} className="shrink-0 text-muted" />
         </label>
       </div>
 
       <DauSlider dau={workload.dau} breakingDau={breakingDau} onChange={(dau) => setWorkload({ dau })} />
 
-      <div className="h-10 w-px bg-zinc-200" aria-hidden />
+      <div className="h-10 w-px bg-line" aria-hidden />
 
       <div className="flex gap-2">
         {ASSUMPTIONS.map(({ key, label }) => (
           <label key={key} className="flex flex-col gap-1">
-            <span className="text-[11px] text-zinc-500">{label}</span>
+            <span className="text-xs text-muted">{label}</span>
             <AmountInput
               label={label}
               value={workload[key]}
               max={WORKLOAD_MAX[key]}
               onCommit={(value) => setWorkload({ [key]: value })}
-              className="h-[30px] w-[92px] rounded-md border border-zinc-200 px-2 font-mono text-[13px] text-zinc-900 outline-none focus:border-zinc-900"
+              className="h-9 w-[92px] rounded border border-control bg-surface px-2 text-field tabular-nums text-ink focus:border-ink"
             />
           </label>
         ))}
       </div>
 
       <div className="ml-auto flex flex-col items-end">
-        <span className="text-xs text-zinc-500">Total per month</span>
-        <span className="font-mono text-2xl font-bold text-zinc-900" data-testid="total-cost">
+        <span className="text-xs text-muted">Total per month</span>
+        <span className="whitespace-nowrap text-total tabular-nums text-ink" data-testid="total-cost">
           <Cost amount={total} />
         </span>
       </div>
