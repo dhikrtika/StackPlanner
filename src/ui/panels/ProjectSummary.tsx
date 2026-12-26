@@ -81,7 +81,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
                   <button
                     type="button"
                     onClick={() => selectNode(r.nodeId)}
-                    className="flex h-9 w-full items-center gap-1 rounded px-3 text-left hover:bg-canvas"
+                    className="flex h-9 w-full items-center gap-1 rounded px-2 text-left hover:bg-canvas"
                   >
                     <GlyphBox kind={node.data.kind} size={24} />
                     <span className="min-w-0 flex-1">
