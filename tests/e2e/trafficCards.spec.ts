@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { nineParts as example } from "../canvases";
+import { formatCount, formatPercent, formatShortCount, sliderToDau } from "../../src/core/format";
 import { projectV3 } from "../../src/core/project";
+import { DAU_MAX, DAU_MIN } from "../../src/shared/constants";
 import { flowToProject, projectToFlow } from "../../src/ui/flowMapping";
+import { cardTraffic, rateLabel } from "../../src/ui/traffic";
 
 const nineParts = flowToProject(projectToFlow(projectV3.parse(example)));
 
@@ -24,6 +27,7 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
     "1,157/s", "29% 1,157/s", "12% 1,157/s", "72% 579/s", "72% 579/s",
     "12% 1,157/s", "83% 417/s", "6% 58/s", "58% 58/s",
   ]);
+  await expect(status(page, "sql").locator("[data-wide]")).toHaveCount(0);
   await expect(node(page, "frontend").getByTestId("gauge")).toHaveCount(0);
   await expect(page.getByTestId("node-cost")).toHaveText([
     "$20", "$70 · 2 units", "$36 · 2 units", "$70", "$70", "$50", "$120", "$10", "$50 · 2 units",
@@ -49,6 +53,54 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
   await expect(page.getByTestId("inspector")).toContainText("No traffic. Draw a line to it.");
   await expect(page.getByLabel("Service", { exact: true })).toBeVisible();
 });
+
+for (const wide of [false, true]) {
+  test(`card rates match At peak from the first frame through continuous slider input (wide: ${wide})`, async ({ page }) => {
+    const project = wide ? {
+      ...nineParts,
+      nodes: nineParts.nodes.map(n => n.id === "sql" ? { ...n, capacity: 0.0001 } : n),
+      workload: { ...nineParts.workload, dau: DAU_MAX, requestsPerUser: 100_000, peakFactor: 100 },
+    } : nineParts;
+    const positions = Array.from({ length: 45 }, (_, i) => wide ? 998 - i * 2 : 437 + i * 9);
+    const users = [project.workload.dau, ...positions.map(p => sliderToDau(p, DAU_MIN, DAU_MAX))];
+    expect(new Set(users).size).toBe(users.length);
+    const expected = users.map(dau => {
+      const { cards } = cardTraffic({ ...project, workload: { ...project.workload, dau } });
+      const sql = cards.get("sql")!.flow!;
+      const peak = cards.get("frontend")!.flow!.peak.total;
+      return [formatCount(dau) + " daily users", formatPercent(sql.percent!) + " " + rateLabel(sql.peak.total),
+        rateLabel(peak), (peak >= 10_000 ? formatShortCount(peak) : formatCount(peak)) + " req/s", wide];
+    });
+
+    // Start before navigation so Playwright's visibility checks cannot skip the first paint.
+    await page.addInitScript(steps => {
+      if (location.pathname !== "/app") return;
+      const frames: (string | boolean)[][] = [];
+      const row = (id: string) => document.querySelector(`[data-id="${id}"] [data-row="status"]`);
+      const sample = () => {
+        const slider = document.querySelector<HTMLInputElement>('input[type="range"]');
+        const sql = row("sql");
+        if (!slider || !sql) return void requestAnimationFrame(sample);
+        const peak = Array.from(document.querySelectorAll("footer p")).find(p => p.textContent === "At peak")!;
+        frames.push([slider.getAttribute("aria-valuetext")!, sql.textContent!.trim(),
+          row("frontend")!.textContent!.trim(), peak.nextElementSibling!.textContent!, !!sql.querySelector("[data-wide]")]);
+        const next = steps.shift();
+        if (next === undefined) {
+          Object.assign(window, { framesRead: frames });
+          return;
+        }
+        slider.valueAsNumber = next;
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    }, positions);
+    await open(page, project);
+    const frames = await page.waitForFunction(() => (window as Window & { framesRead?: unknown[] }).framesRead);
+    expect(await frames.jsonValue()).toEqual(expected);
+    if (wide) await expect(status(page, "sql").locator("[data-wide]")).toHaveCount(1);
+  });
+}
 
 test("a cycle leaves the downstream gauge empty", async ({ page }) => {
   await open(page, { ...nineParts, edges: [...nineParts.edges, { id: "loop", source: "cache", target: "server1" }] });
