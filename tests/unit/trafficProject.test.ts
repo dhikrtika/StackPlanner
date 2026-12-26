@@ -153,6 +153,25 @@ it("keeps inclusive plan boundaries and compares the budget with the sum", () =>
   expect(run(p).nodes.s).toMatchObject({ status: "ok", breaksAt: null, cost: 401 });
 });
 
+it("bills one exact instance per unit even when requests per user per unit repeat", () => {
+  const node = { ...server, plan: "paid" as const, service: "render", units: 3 };
+  const p = project([front, node], [line("f", "s")], { dau: 103_680, requestsPerUser: 25 });
+  const r = run(p);
+  expect(r.nodes.s!.meters[0].usage).toBe(25_920_000);
+  expect(r.totalCost).toBe(21);
+  p.workload.dau++;
+  expect(run(p).totalCost).toBe(42);
+});
+
+it("reports the bad saved field and rejects invalid billing inputs", () => {
+  const p = project([front, server, db], chain);
+  expect(computeTrafficProject({ ...p, workload: { ...p.workload, tokensIn: -1 } }, CATALOG)
+    .errors.join(" ")).toContain("tokensIn");
+  const service = CATALOG.find((s) => s.id === "supabase")!;
+  const invalid = [{ ...service, paidPlan: { name: "Bad", basePrice: -1 } }];
+  expect(computeTrafficProject(p, invalid).result).toBeNull();
+});
+
 it("keeps fixed costs in and behind cycles and withholds only uncertain targets", () => {
   const p = project([front, server, cache, { ...db, plan: "paid" }],
     [...chain, line("s", "cache"), line("cache", "s")]);
