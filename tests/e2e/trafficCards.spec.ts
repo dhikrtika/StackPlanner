@@ -89,9 +89,10 @@ for (const wide of [false, true]) {
           Object.assign(window, { framesRead: frames });
           return;
         }
+        // Sample before any deferred update queued by the input handler.
+        requestAnimationFrame(sample);
         slider.valueAsNumber = next;
         slider.dispatchEvent(new Event("input", { bubbles: true }));
-        requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
     }, positions);
@@ -226,6 +227,25 @@ for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
     await checkCardSizes(page, "frontend", expected, icon);
   });
 }
+
+test("the compact row makes room as soon as the warning icon appears", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 700_000_000 }], edges: [],
+    workload: { ...nineParts.workload, dau: 8_400_000, requestsPerUser: 100_000, peakFactor: 50 },
+  });
+  await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.04em }' });
+  await checkCardSizes(page, "frontend", "69% 486.1M/s", false);
+  const row = status(page, "frontend");
+  await expect(row.locator("[data-wide]")).toHaveCount(0);
+  // At 8.5M users only the icon changes the width of the tabular labels.
+  const frame = await row.evaluate(el => new Promise(resolve => {
+    const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+    requestAnimationFrame(() => resolve([el.textContent, !!el.querySelector("svg"), !!el.querySelector("[data-wide]")]));
+    slider.valueAsNumber = 986;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }));
+  expect(frame).toEqual(["70% 491.9M/s", true, true]);
+});
 
 // Behind a queue, even a four-digit peak can have a calm or near-limit average.
 for (const [capacity, expected, icon] of [[7_999_000, "7235% 578.7M/s", true], [10_000_000, "5787% 578.7M/s", false]] as const) {
