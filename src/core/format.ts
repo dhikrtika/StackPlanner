@@ -31,7 +31,7 @@ export function formatCost(amount: number): string {
 }
 
 export function formatCardCost(amount: number): string {
-  return formatCost(amount >= 10 && amount < 1_000_000 ? Math.round(amount) : amount).replace(/\.00$/, "");
+  return formatCost(amount).replace(/\.00$/, "");
 }
 
 const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });

@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { AmountInput } from "./AmountInput";
+import { useTraffic } from "../traffic";
 import {
   SLIDER_STEPS,
   dauToSlider,
   formatCount,
   formatDauShort,
-  parseAmount,
   sliderToDau,
 } from "@/core/format";
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
-import { Cost, useCost } from "../cost";
+import { Cost } from "../cost";
 import { PencilIcon, UsersIcon } from "../icons";
 import { useCanvas } from "../storeContext";
 
@@ -22,52 +22,6 @@ const THUMB = 16;
 function trackLeft(dau: number): string {
   const fraction = dauToSlider(dau, DAU_MIN, DAU_MAX) / SLIDER_STEPS;
   return `calc(${THUMB / 2}px + ${fraction} * (100% - ${THUMB}px))`;
-}
-
-function clamp(value: number, max: number): number {
-  return Math.min(max, Math.max(0, Math.round(value)));
-}
-
-/** A number box that only commits a valid value, on Enter or focus loss; Escape restores the current value. */
-function AmountInput({
-  value,
-  max,
-  onCommit,
-  label,
-  className,
-}: {
-  value: number;
-  max: number;
-  onCommit: (value: number) => void;
-  label: string;
-  className: string;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    const parsed = parseAmount(draft);
-    if (parsed !== null) onCommit(clamp(parsed, max));
-    setDraft(null);
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") e.currentTarget.blur();
-    if (e.key === "Escape") {
-      setDraft(null);
-      e.currentTarget.blur();
-    }
-  };
-  return (
-    <input
-      aria-label={label}
-      inputMode="numeric"
-      value={draft ?? formatCount(value)}
-      onChange={(e: ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
-      onFocus={(e) => e.currentTarget.select()}
-      onBlur={commit}
-      onKeyDown={onKeyDown}
-      className={className}
-    />
-  );
 }
 
 function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: number | null; onChange: (dau: number) => void }) {
@@ -127,17 +81,10 @@ function DauSlider({ dau, breakingDau, onChange }: { dau: number; breakingDau: n
   );
 }
 
-const ASSUMPTIONS: { key: Exclude<keyof typeof WORKLOAD_MAX, "dau">; label: string }[] = [
-  { key: "requestsPerUser", label: "req/user/day" },
-  { key: "aiCallsPerUser", label: "AI calls/user" },
-  { key: "tokensIn", label: "tokens in" },
-  { key: "tokensOut", label: "tokens out" },
-];
-
 export function SimulationBar() {
   const workload = useCanvas((s) => s.workload);
   const setWorkload = useCanvas((s) => s.setWorkload);
-  const { total, breakingDau } = useCost();
+  const { result } = useTraffic();
 
   return (
     <footer className="flex h-20 shrink-0 items-center gap-4 border-t border-line bg-surface min-[1440px]:gap-6 px-5" aria-label="Simulation">
@@ -157,29 +104,21 @@ export function SimulationBar() {
         </label>
       </div>
 
-      <DauSlider dau={workload.dau} breakingDau={breakingDau} onChange={(dau) => setWorkload({ dau })} />
+      <DauSlider dau={workload.dau} breakingDau={result?.firstToBreak?.breaksAt ?? null} onChange={(dau) => setWorkload({ dau })} />
 
       <div className="h-10 w-px bg-line" aria-hidden />
 
-      <div className="flex gap-2">
-        {ASSUMPTIONS.map(({ key, label }) => (
-          <label key={key} className="flex flex-col gap-1">
-            <span className="text-xs text-muted">{label}</span>
-            <AmountInput
-              label={label}
-              value={workload[key]}
-              max={WORKLOAD_MAX[key]}
-              onCommit={(value) => setWorkload({ [key]: value })}
-              className="h-9 w-[92px] rounded border border-control bg-surface px-2 text-field tabular-nums text-ink focus:border-ink"
-            />
-          </label>
-        ))}
-      </div>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-muted">req/user/day</span>
+        <AmountInput label="req/user/day" value={workload.requestsPerUser} max={WORKLOAD_MAX.requestsPerUser}
+          onCommit={(requestsPerUser) => setWorkload({ requestsPerUser })}
+          className="h-9 w-[92px] rounded border border-control bg-surface px-2 text-field tabular-nums text-ink focus:border-ink" />
+      </label>
 
       <div className="ml-auto flex flex-col items-end">
         <span className="text-xs text-muted">Total per month</span>
         <span className="whitespace-nowrap text-total tabular-nums text-ink" data-testid="total-cost">
-          <Cost amount={total} />
+          <Cost amount={result?.totalCost ?? 0} />
         </span>
       </div>
     </footer>

@@ -29,7 +29,7 @@ function Gauge({ percent, status, border, size }: { percent: number; status: Sta
   );
 }
 
-function cardName(data: CardData, configured: boolean) {
+export function cardName(data: CardData, configured: boolean) {
   const group = NODE_KIND_META[data.kind].label;
   return !configured && data.label === group
     ? `New ${group === "LLM" ? group : group.toLowerCase()}`
@@ -52,7 +52,7 @@ export function cardDescription(data: CardData, card: CardTraffic | undefined) {
     words.push(rateWords(flow.peak.total) + " at peak");
   }
   if (cost) {
-    const amount = cost.value < 10 && !Number.isInteger(cost.value) ? formatUSD(cost.value).slice(1) : formatCount(cost.value);
+    const amount = !Number.isInteger(cost.value) ? formatUSD(cost.value).slice(1) : formatCount(cost.value);
     words.push(`${amount} ${amount === "1" ? "dollar" : "dollars"} a month`);
     if (cost.units > 1) words.push(`${cost.units} units`);
   }

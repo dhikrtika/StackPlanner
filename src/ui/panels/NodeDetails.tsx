@@ -1,15 +1,18 @@
 "use client";
 
 import { CATALOG } from "@/core/catalog";
-import { formatQuantity, statusFor, type NodeResult, type ServiceDef } from "@/core/costEngine";
-import { formatCount, formatUSD, roundAbout } from "@/core/format";
-import { NODE_KIND_META } from "@/shared/constants";
+import { formatQuantity, statusFor, type ServiceDef } from "@/core/costEngine";
+import { formatCount, formatPercent, formatUSD, roundAbout } from "@/core/format";
+import { NODE_KIND_META, WORKLOAD_MAX } from "@/shared/constants";
 import type { PlanChoice } from "@/shared/types";
 import { breakingPoint, Cost, summaryLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
 import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, OverIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
+import { AmountInput } from "./AmountInput";
+import { rateWords, useTraffic, type CardTraffic } from "../traffic";
+import { cardName } from "../nodes/ShapeNode";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -49,14 +52,15 @@ function Source({ service }: { service: ServiceDef }) {
   );
 }
 
-function SummaryLine({ result }: { result: NodeResult }) {
+function SummaryLine({ result }: { result: CardTraffic }) {
   const style = STATUS_STYLE[result.status];
   return (
     <span className="flex items-center gap-1.5 text-strong">
       {result.status === "over" && <OverIcon className={style.text} size={13} />}
       {result.status === "warn" && <TriangleIcon className={style.text} size={13} />}
       {result.status === "calm" && <CheckIcon size={13} />}
-      {summaryLine(result)}
+      {summaryLine(result, result.flow?.limit?.kind === "speed")}
+      {!result.idle && result.flow?.percent != null && <span className={`tabular-nums ${style.text}`}>{formatPercent(result.flow.percent)}</span>}
     </span>
   );
 }
@@ -94,8 +98,10 @@ function PlanToggle({ service, plan, onChange }: { service: ServiceDef; plan: Pl
   );
 }
 
-function Meters({ result, dau }: { result: NodeResult; dau: number }) {
-  const capped = result.meters.filter((m) => m.percent !== null || result.service?.kind !== "llm");
+function Meters({ result, dau }: { result: CardTraffic; dau: number }) {
+  const { meters, limit } = result.flow!;
+  const mainMeter = limit?.kind === "plan" ? limit.meter : null;
+  const capped = meters.filter((m) => m.percent !== null || result.service?.kind !== "llm");
   if (capped.length === 0) return null;
   return (
     <section className="flex flex-col gap-2">
@@ -103,8 +109,8 @@ function Meters({ result, dau }: { result: NodeResult; dau: number }) {
         {result.plan === "free" ? "Usage vs free tier" : "Usage vs plan"}
       </SectionLabel>
       {capped.map((m) => {
-        const status = m.percent === null ? "none" : m === result.limitingMeter ? result.status : statusFor(m.percent);
-        const main = m === result.limitingMeter || capped.length === 1;
+        const status = m.percent === null ? "none" : m === mainMeter ? result.status : statusFor(m.percent);
+        const main = m === mainMeter || capped.length === 1;
         const usage = (
           <span className="font-medium text-ink">
             {formatQuantity(m.usage, m.unit)}
@@ -143,17 +149,20 @@ function Meters({ result, dau }: { result: NodeResult; dau: number }) {
 }
 
 /** "Where this number comes from": usage chain, limit, and how the monthly cost is built. */
-function Formula({ result }: { result: NodeResult }) {
+function Formula({ result }: { result: CardTraffic }) {
   const service = result.service;
-  if (!service) return null;
-  const meters = service.kind === "llm" ? result.meters : result.limitingMeter ? [result.limitingMeter] : result.meters.slice(0, 1);
-  const pricedAsPaid = result.plan === "paid" || result.status === "over";
-  const credit = service.paidPlan.credit ?? 0;
+  const { limit, meters: all } = result.flow!;
+  const { units, unitPrice, value, source } = result.cost!;
+  const meters = service?.kind === "llm" ? all : limit?.kind === "plan" ? [limit.meter] : all.slice(0, 1);
+  const pricedAsPaid = result.plan === "paid" || all.some(m => statusFor(m.percent) === "over");
+  const credit = service?.paidPlan.credit ?? 0;
+  if (!service && source !== "fixed") return null;
   return (
     <section className="flex flex-col gap-1.5 border-t border-line pt-2" aria-label="Where this number comes from">
       <h3 className="flex items-center gap-1.5 text-strong text-ink">
         <InfoIcon size={13} className="text-muted" /> Where this number comes from
       </h3>
+      {units > 1 && <p className="text-xs text-muted">Per unit</p>}
       {meters.map((m) => (
         <div key={m.id} className="flex flex-col gap-1">
           <p className="tabular-nums text-xs text-muted">{m.formula}</p>
@@ -163,8 +172,9 @@ function Formula({ result }: { result: NodeResult }) {
         </div>
       ))}
       <div className="mt-1 flex flex-col gap-1 border-t border-line pt-1.5">
-        {!pricedAsPaid && <Row label={`${service.freePlan} plan`} value={formatUSD(0)} strong />}
-        {pricedAsPaid && (
+        {source === "fixed" && <Row label="Custom price" value={<Cost amount={unitPrice} />} />}
+        {service && source === "plan" && !pricedAsPaid && <Row label={`${service.freePlan} plan`} value={formatUSD(0)} strong />}
+        {service && source === "plan" && pricedAsPaid && (
           <>
             {service.paidPlan.basePrice > 0 && (
               <Row
@@ -172,32 +182,54 @@ function Formula({ result }: { result: NodeResult }) {
                 value={formatUSD(service.paidPlan.basePrice)}
               />
             )}
-            {result.meters
+            {all
               .filter((m) => m.paidCost > 0)
               .map((m) => (
                 <Row key={m.id} label={`${m.label} usage`} value={<Cost amount={m.paidCost} />} />
               ))}
-            {credit > 0 && <Row label="Included usage credit" value={`−${formatUSD(Math.min(credit, result.meters.reduce((s, m) => s + m.paidCost, 0)))}`} />}
-            <Row label="Per month" value={<Cost amount={result.cost} />} strong />
+            {credit > 0 && <Row label="Included usage credit" value={`−${formatUSD(Math.min(credit, all.reduce((s, m) => s + m.paidCost, 0)))}`} />}
           </>
         )}
+        <Row label={units > 1 ? `${units} units × ${formatUSD(unitPrice)}` : "Per month"} value={<Cost amount={value} />} strong />
       </div>
-      <p className="text-xs text-muted">
-        Assumes {lowerFirst(meters.map((m) => m.assumption.replace(/^≈ /, "~")).join("; "))}. {service.note}
-      </p>
-      <Source service={service} />
+      {service && <>
+        <p className="text-xs text-muted">
+          Assumes {lowerFirst(meters.map((m) => m.assumption.replace(/^≈ /, "~")).join("; "))}. {service.note}
+        </p>
+        <Source service={service} />
+      </>}
     </section>
   );
 }
 
-export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResult | null }) {
+function AiSettings() {
+  const workload = useCanvas(s => s.workload);
+  const setWorkload = useCanvas(s => s.setWorkload);
+  const fields = [["aiCallsPerUser", "AI calls per user"], ["tokensIn", "Tokens in"], ["tokensOut", "Tokens out"]] as const;
+  return (
+    <section className="grid grid-cols-3 gap-1.5">
+      {fields.map(([key, label]) => (
+        <label key={key} className="flex flex-col gap-1 text-xs text-ink">
+          <span>{label}</span>
+          <AmountInput label={label} value={workload[key]} max={WORKLOAD_MAX[key]}
+            onCommit={value => setWorkload({ [key]: value })}
+            className="h-9 w-full rounded border border-control bg-surface px-1.5 text-field tabular-nums focus:border-ink" />
+        </label>
+      ))}
+      <p className="col-span-3 text-xs text-muted">These numbers count for every AI part.</p>
+    </section>
+  );
+}
+
+export function NodeDetails({ node }: { node: FlowNode }) {
+  const result = useTraffic().cards.get(node.id)!;
+  const { flow, message, service, cost } = result;
   const setService = useCanvas((s) => s.setService);
   const setPlan = useCanvas((s) => s.setPlan);
   const selectNode = useCanvas((s) => s.selectNode);
   const dau = useCanvas((s) => s.workload.dau);
   const kind = node.data.kind;
   const options = CATALOG.filter((s) => s.kind === kind);
-  const service = result?.service ?? null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -205,25 +237,25 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
         <GlyphBox kind={kind} />
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-muted">{NODE_KIND_META[kind].label}</p>
-          <h2 className="truncate text-panel text-ink">{node.data.label}</h2>
+          <h2 className="truncate text-panel text-ink">{cardName(node.data, result.configured)}</h2>
         </div>
         <button type="button" onClick={() => selectNode(null)} aria-label="Close" className="flex size-9 items-center justify-center rounded border border-control bg-surface text-ink hover:bg-tone">
           <CloseIcon size={14} />
         </button>
       </header>
 
-      {result && service && (
+      {result.configured && cost && (
         <section className="flex items-start justify-between gap-3 border-y border-line py-2" data-testid="node-summary">
           <div className="flex flex-col gap-1">
-            <SummaryLine result={result} />
-            {result.breakingDau !== null && (
+            {message ? <p className="text-body text-ink">{message === "No traffic" ? "No traffic. Draw a line to it." : "No result. It is in or behind a circle of lines."}</p> : <SummaryLine result={result} />}
+            {!message && flow?.breaksAt != null && (
               <span className="tabular-nums text-xs text-muted">
-                Breaks {breakingPoint(result.breakingDau, `at ~${formatCount(roundAbout(result.breakingDau))} DAU`)}
+                Breaks {breakingPoint(flow.breaksAt, `at ~${formatCount(roundAbout(flow.breaksAt))} DAU`)}
               </span>
             )}
           </div>
           <div className="text-right">
-            <p className="tabular-nums text-total text-ink"><Cost amount={result.cost} /></p>
+            <p className="tabular-nums text-total text-ink"><Cost amount={cost.value} /></p>
             <p className="text-xs text-muted">per month</p>
           </div>
         </section>
@@ -247,14 +279,19 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
           </select>
           <ChevronDownIcon size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
         </div>
-        {service && result && <PlanToggle service={service} plan={result.plan} onChange={(plan) => setPlan(node.id, plan)} />}
-        {!service && (
+        {service && <PlanToggle service={service} plan={result.plan} onChange={(plan) => setPlan(node.id, plan)} />}
+        {!result.configured && (
           <p className="text-xs text-muted">Pick the real service this block will run on to see its usage and monthly cost.</p>
         )}
       </section>
 
-      {result && service && <Meters result={result} dau={dau} />}
-      {result && service && <Formula result={result} />}
+      {kind === "llm" && <AiSettings />}
+      {!message && flow && <>
+        <Row label="At peak" value={flow.speed.capacity === null ? rateWords(flow.peak.total)
+          : `${flow.peak.total > 0 && flow.peak.total < 1 ? "<1" : formatCount(flow.peak.total)} of ${rateWords(flow.speed.capacity)}`} />
+        <Meters result={result} dau={dau} />
+        <Formula result={result} />
+      </>}
     </div>
   );
 }

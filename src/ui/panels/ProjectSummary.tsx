@@ -1,8 +1,9 @@
 "use client";
 
-import { formatQuantity, monthlyDrivers, type NodeResult, type ProjectResult } from "@/core/costEngine";
-import { formatCount, formatDauShort, formatUSD, roundAbout } from "@/core/format";
-import type { Workload } from "@/shared/types";
+import { DAYS_PER_MONTH, formatQuantity } from "@/core/costEngine";
+import { formatCount, formatUSD, roundAbout } from "@/core/format";
+import { cardName } from "../nodes/ShapeNode";
+import { rateWords, useTraffic } from "../traffic";
 import { breakingPoint, Cost, planLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
 import { CheckIcon, FlameIcon, InfoIcon } from "../icons";
@@ -10,17 +11,25 @@ import { StatusPercent } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
 
-const sum = (results: NodeResult[]) => results.reduce((total, r) => total + r.cost, 0);
-
-export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; cost: ProjectResult; workload: Workload }) {
-  const dau = workload.dau;
-  const selectNode = useCanvas((s) => s.selectNode);
-  const configured = cost.nodes.filter((n) => n.service);
-  const ai = configured.filter((n) => n.cost > 0 && n.service?.kind === "llm");
-  const infra = configured.filter((n) => n.cost > 0 && n.service?.kind !== "llm");
-  const free = configured.filter((n) => n.cost === 0);
-  const drivers = monthlyDrivers(workload);
-  const b = cost.bottleneck;
+export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
+  const { cards, result } = useTraffic();
+  const workload = useCanvas(s => s.workload);
+  const selectNode = useCanvas(s => s.selectNode);
+  const rows = nodes.map(node => {
+    const card = cards.get(node.id)!;
+    const label = cardName(node.data, card.configured);
+    return { node, card, label, name: card.service?.name ?? label, cost: card.cost?.value ?? 0 };
+  });
+  const configured = rows.filter(r => r.card.configured);
+  const ai = configured.filter(r => r.node.data.kind === "llm");
+  const infra = configured.filter(r => r.cost && r.node.data.kind !== "llm");
+  const free = configured.filter(r => !r.cost);
+  const sum = (group: typeof rows) => group.reduce((total, r) => total + r.cost, 0);
+  const calls = ai.reduce((total, r) => total + (r.card.flow?.average.total ?? 0), 0) * 86_400 * DAYS_PER_MONTH;
+  const first = rows.find(r => r.card.first);
+  const limit = first?.card.flow?.limit;
+  const at = result?.firstToBreak?.breaksAt;
+  const total = result?.totalCost ?? 0;
 
   return (
     <div className="flex flex-col gap-2">
@@ -30,19 +39,19 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
           <h2 className="text-panel text-ink">Your stack</h2>
         </div>
         <span data-testid="summary-count" className="tabular-nums text-xs text-muted">
-          {configured.length === cost.nodes.length
+          {configured.length === nodes.length
             ? `${configured.length} ${configured.length === 1 ? "service" : "services"}`
-            : `${configured.length} of ${cost.nodes.length} configured`}
+            : `${configured.length} of ${nodes.length} configured`}
         </span>
       </header>
 
       <section className="flex items-center justify-between border-y border-line py-2">
         <div>
           <p className="text-xs text-muted">Total per month</p>
-          <p className="tabular-nums text-xs text-muted">at {formatCount(dau)} DAU</p>
+          <p className="tabular-nums text-xs text-muted">at {formatCount(workload.dau)} DAU</p>
         </div>
         <p className="tabular-nums text-total text-ink" data-testid="summary-total">
-          <Cost amount={cost.total} />
+          <Cost amount={total} />
         </p>
       </section>
 
@@ -50,22 +59,20 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
         <p className="text-body text-muted">Add building blocks to the canvas to see what your stack costs.</p>
       ) : configured.length === 0 ? (
         <p className="text-body text-muted">Select a block and pick its service to see usage and cost.</p>
-      ) : cost.alert && b?.service && b.limitingMeter && b.breakingDau !== null ? (
+      ) : first && limit && at != null ? (
         <p className="flex gap-2 text-body text-ink">
-          <FlameIcon size={14} className="mt-0.5 shrink-0 text-ink" />
-          <span>
-            {b.service.name} {b.plan === "free" ? b.service.freePlan : b.service.paidPlan.name} runs out of {b.limitingMeter.runsOutOf}{" "}
-            first, {breakingPoint(b.breakingDau, `at about ${formatCount(roundAbout(b.breakingDau))} DAU`)}.
+          <FlameIcon size={14} className="mt-0.5 shrink-0" />
+          <span className="wrap-anywhere">
+            {limit.kind === "plan" ? `${planLine(first.card, false, " ")} runs out of ${limit.meter.runsOutOf}`
+              : <><bdi>{first.label}</bdi> reaches its limit of {rateWords(limit.capacity)}</>} first,{" "}
+            {roundAbout(at) > 1 && "at about "}
+            <span className="tabular-nums">{roundAbout(at) > 1 ? `${formatCount(roundAbout(at))} DAU` : breakingPoint(at)}.</span>
           </span>
         </p>
       ) : (
         <p className="flex items-center gap-2 text-body text-ink">
           <CheckIcon size={14} className="shrink-0 text-muted" />
-          {configured.some((n) => n.percent !== null)
-            ? cost.firstToBreak?.breakingDau
-              ? `Every service is inside its limits. First to break: ${breakingPoint(cost.firstToBreak.breakingDau, `~${formatDauShort(cost.firstToBreak.breakingDau)} DAU`)}.`
-              : "Every service is inside its limits."
-            : "No free-tier limits to watch."}
+          {configured.some(r => r.card.message === "No result") ? "Some parts have no result." : "No limits reached."}
         </p>
       )}
 
@@ -73,33 +80,29 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
         <section className="flex flex-col">
           <SectionLabel>Cost by service</SectionLabel>
           <ul className="mt-1.5 divide-y divide-line border-t border-line">
-            {cost.nodes.map((r) => {
-              const node = nodes.find((n) => n.id === r.nodeId);
-              if (!node) return null;
-              return (
-                <li key={r.nodeId}>
-                  <button
-                    type="button"
-                    onClick={() => selectNode(r.nodeId)}
-                    className="flex h-9 w-full items-center gap-1 rounded px-2 text-left hover:bg-canvas"
-                  >
-                    <GlyphBox kind={node.data.kind} size={24} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-strong text-ink">{node.data.label}</span>
-                      <span className="block truncate text-xs text-muted">{r.service ? planLine(r, true) : "No service yet"}</span>
-                    </span>
-                    <span className="flex flex-col items-end">
-                      <span className="tabular-nums text-xs font-medium text-ink">{r.service ? <Cost amount={r.cost} /> : "—"}</span>
-                      {r.percent !== null ? (
-                        <StatusPercent status={r.status} percent={r.percent} />
-                      ) : (
-                        r.service && <span className="text-xs text-muted">cost only</span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
+            {rows.map(({ node, card, label }) => (
+              <li key={node.id}>
+                <button
+                  type="button"
+                  onClick={() => selectNode(node.id)}
+                  className="flex h-9 w-full items-center gap-1 rounded px-2 text-left hover:bg-canvas"
+                >
+                  <GlyphBox kind={node.data.kind} size={24} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-strong text-ink"><bdi>{label}</bdi></span>
+                    <span className="block truncate text-xs text-muted">{planLine(card, true)}</span>
+                  </span>
+                  <span className="flex flex-col items-end">
+                    <span className="tabular-nums text-xs font-medium text-ink">{card.configured && card.cost ? <Cost amount={card.cost.value} /> : "—"}</span>
+                    {card.configured && (card.message ? (
+                      <span className="text-xs text-ink">{card.message}</span>
+                    ) : card.flow?.percent != null ? (
+                      !card.idle && <StatusPercent status={card.status} percent={card.flow.percent} />
+                    ) : <span className="text-xs text-muted">cost only</span>)}
+                  </span>
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       )}
@@ -109,23 +112,23 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
           <h3 className="flex items-center gap-1.5 text-strong text-ink">
             <InfoIcon size={13} className="text-muted" /> Where the total comes from
           </h3>
-          {ai.length > 0 && (
+          {sum(ai) > 0 && (
             <Row
-              label={`AI: ${formatQuantity(drivers.aiCalls, "calls")} × ${formatQuantity(workload.tokensIn + workload.tokensOut, "tok")}`}
+              label={`AI: ${formatQuantity(calls, "calls")} × ${formatQuantity(workload.tokensIn + workload.tokensOut, "tok")}`}
               value={<Cost amount={sum(ai)} />}
             />
           )}
           {infra.length > 0 && (
-            <Row label={<span className="block truncate">{infra.map((r) => r.service?.name).join(" · ")}</span>} value={<Cost amount={sum(infra)} />} />
+            <Row label={<span className="block truncate">{infra.map((r) => r.name).join(" · ")}</span>} value={<Cost amount={sum(infra)} />} />
           )}
           {free.length > 0 && (
             <Row
-              label={<span className="block truncate">{free.map((r) => r.service?.name).join(" · ")} (free)</span>}
+              label={<span className="block truncate">{free.map((r) => r.name).join(" · ")} (free)</span>}
               value={formatUSD(0)}
             />
           )}
           <div className="border-t border-line pt-1.5">
-            <Row label="Total" value={<Cost amount={cost.total} />} strong />
+            <Row label="Total" value={<Cost amount={total} />} strong />
           </div>
         </section>
       )}

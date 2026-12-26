@@ -5,7 +5,7 @@ import type { NodeKind } from "@/shared/types";
 import { cardSize, CONTROLS_HEIGHT, minimumZoom } from "./cardZoom";
 import { useCanvasStore } from "./storeContext";
 
-export function useAddNode(bannerBottom: number) {
+export function useAddNode() {
   const store = useCanvasStore();
   const { getViewport, setViewport } = useReactFlow();
   const width = useViewportStore(s => s.width);
@@ -28,7 +28,7 @@ export function useAddNode(bannerBottom: number) {
       const left = view.x + node.position.x * view.zoom;
       const top = view.y + node.position.y * view.zoom;
       dx += Math.max(handleRadius, Math.min(left, width - size.width - handleRadius)) - left;
-      dy += Math.max(bannerBottom, Math.min(top, height - CONTROLS_HEIGHT - size.height)) - top;
+      dy += Math.max(0, Math.min(top, height - CONTROLS_HEIGHT - size.height)) - top;
     }
     if (zoom !== view.zoom || dx || dy) void setViewport({ x: view.x + dx, y: view.y + dy, zoom });
   };

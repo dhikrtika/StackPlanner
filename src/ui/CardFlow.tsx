@@ -43,9 +43,9 @@ function GaugeHint() {
   );
 }
 
-type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[]; bannerBottom?: number };
+type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[] };
 
-export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) {
+export function CardFlow({ nodes, fitView, ...props }: Props) {
   const zoom = useViewportStore(s => s.transform[2]);
   const width = useViewportStore(s => s.width);
   const height = useViewportStore(s => s.height);
@@ -90,8 +90,8 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
     if (zoom < minZoom) void zoomTo(minZoom);
   }, [minZoom, zoom, zoomTo]);
 
-  const fitted = useMemo(() => fitCards(points, width, height, minZoom, bannerBottom),
-    [points, width, height, bannerBottom, minZoom]);
+  const fitted = useMemo(() => fitCards(points, width, height, minZoom),
+    [points, width, height, minZoom]);
   const fit = () => fitted && void setViewport(fitted);
 
   const { cards: results } = useTraffic();

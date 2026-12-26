@@ -6,8 +6,8 @@ import type { NodeKind } from "@/shared/types";
 import { KIND_ICONS } from "./icons";
 import { useAddNode } from "./useAddNode";
 
-export function Palette({ bannerBottom }: { bannerBottom: number }) {
-  const addNode = useAddNode(bannerBottom);
+export function Palette() {
+  const addNode = useAddNode();
 
   const onDragStart = (event: DragEvent, kind: NodeKind) => {
     event.dataTransfer.setData(DRAG_MIME, kind);

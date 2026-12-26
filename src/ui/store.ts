@@ -95,8 +95,6 @@ function nextClickPosition(nodes: FlowNode[]): XYPosition {
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {
   let lastSaved: string | null = null;
-  // A valid v3 save may use different spacing or key order from the editor.
-  let lastEditorText: string | null = null;
   let saveBlocked = false;
 
   const store = createStore<CanvasState>()((set, get) => {
@@ -170,10 +168,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
             notice = "reset-corrupt";
           }
         }
-        const flow = project && projectToFlow(project);
-        lastEditorText = flow && !imported && result?.ok && !result.converted
-          ? serializeProject(flowToProject(flow)) : null;
-        set({ ...flow, isHydrated: true, notice: saveBlocked ? "save-failed" : notice });
+        set({ ...(project && projectToFlow(project)), isHydrated: true, notice: saveBlocked ? "save-failed" : notice });
       },
 
       onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
@@ -231,7 +226,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       && state.name === prev.name && state.targets === prev.targets;
     if (unchanged && prev.isHydrated) return;
     const text = serializeProject(flowToProject(state));
-    if (text === lastEditorText || text === lastSaved) return;
+    if (text === lastSaved) return;
     // Another tab may have written a newer or unbacked canvas since hydration.
     const current = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
     if (current !== null && current !== lastSaved) {
@@ -243,7 +238,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       }
     }
     if (tryStorage(() => storage.setItem(STORAGE_KEYS.project, text))) {
-      lastSaved = lastEditorText = text;
+      lastSaved = text;
     } else {
       store.setState({ notice: "save-failed" });
     }

@@ -20,7 +20,7 @@ function tokenMeters(inputPrice: number, outputPrice: number): MeterDef[] {
       unit: "tokens",
       driver: "tokensIn",
       perDriver: 1,
-      assumption: "Tokens you send per AI call, from the simulation bar",
+      assumption: "Tokens in per AI call",
       paid: { type: "metered", included: 0, price: inputPrice, per: MILLION },
     },
     {
@@ -29,7 +29,7 @@ function tokenMeters(inputPrice: number, outputPrice: number): MeterDef[] {
       unit: "tokens",
       driver: "tokensOut",
       perDriver: 1,
-      assumption: "Tokens the model writes per AI call, from the simulation bar",
+      assumption: "Tokens out per AI call",
       paid: { type: "metered", included: 0, price: outputPrice, per: MILLION },
     },
   ];

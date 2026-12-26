@@ -82,7 +82,6 @@ export interface NodeInput {
 }
 
 export interface NodeResult {
-  nodeId: string;
   /** Null when no service is picked, or the id is no longer in the catalog. */
   service: ServiceDef | null;
   /** The plan we priced: "paid" when the service has no free plan. */
@@ -96,18 +95,6 @@ export interface NodeResult {
   /** Monthly cost in USD. On a free plan over its limit, this is what the paid plan would cost. */
   cost: number;
   /** DAU at which the limiting meter reaches 100%, or null if nothing is capped. */
-  breakingDau: number | null;
-}
-
-export interface ProjectResult {
-  nodes: NodeResult[];
-  total: number;
-  /** The node with the single highest percent (first one wins a tie), or null. */
-  bottleneck: NodeResult | null;
-  /** True when the bottleneck is at 70% or more, so it deserves the badge and banner. */
-  alert: boolean;
-  /** The node that breaks first as DAU grows (lowest breaking DAU), even at today's low traffic. */
-  firstToBreak: NodeResult | null;
   breakingDau: number | null;
 }
 
@@ -206,7 +193,6 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const service = findService(catalog, node.service);
   if (!service) {
     return {
-      nodeId: node.id,
       service: null,
       plan: node.plan,
       meters: [],
@@ -259,27 +245,5 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const breakingDau =
     dailyUse === undefined && limitingMeter?.limit != null && usagePerUser > 0 ? limitingMeter.limit / usagePerUser : null;
 
-  return { nodeId: node.id, service, plan, meters, percent, limitingMeter, status, cost, breakingDau };
-}
-
-export function computeProject(nodes: readonly NodeInput[], workload: Workload, catalog: Catalog): ProjectResult {
-  const results = nodes.map((n) => computeNode(n, workload, catalog));
-  let bottleneck: NodeResult | null = null;
-  for (const r of results) {
-    if (r.percent === null || r.percent <= 0) continue;
-    if (!bottleneck || r.percent > (bottleneck.percent ?? -1)) bottleneck = r;
-  }
-  let firstToBreak: NodeResult | null = null;
-  for (const r of results) {
-    if (r.breakingDau === null) continue;
-    if (!firstToBreak || r.breakingDau < (firstToBreak.breakingDau ?? Infinity)) firstToBreak = r;
-  }
-  return {
-    nodes: results,
-    total: results.reduce((sum, r) => sum + r.cost, 0),
-    bottleneck,
-    alert: bottleneck !== null && bottleneck.status !== "calm",
-    firstToBreak,
-    breakingDau: firstToBreak?.breakingDau ?? null,
-  };
+  return { service, plan, meters, percent, limitingMeter, status, cost, breakingDau };
 }

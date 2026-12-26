@@ -30,9 +30,10 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [name, setName] = useState("");
-  const card = useTraffic().cards.get(anchor.dataset.id!)!;
+  const card = useTraffic().cards.get(anchor.dataset.id!);
   useLayoutEffect(() => {
-    const tip = ref.current!;
+    if (!ref.current) return;
+    const tip = ref.current;
     const canvas = anchor.closest(".react-flow")!;
     const label = anchor.querySelector<HTMLElement>('[data-row="name"]')!;
     const previous = anchor.getAttribute("aria-describedby");
@@ -69,11 +70,12 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
     };
   }, [anchor, id]);
 
+  if (!card) return null;
   return createPortal(
     <div ref={ref} id={id} role="tooltip"
       className="pointer-events-none fixed z-50 max-h-dvh w-max max-w-[min(20rem,100vw)] overflow-hidden rounded bg-ink px-2 py-1 text-xs font-medium tabular-nums wrap-anywhere text-surface">
       {name && <div>{name}</div>}
-      <div>{kind} · {card.service ? planLine(card, false, ", ") : card.configured ? "Custom" : "No service yet"}</div>
+      <div>{kind} · {planLine(card, false, ", ")}</div>
       <Details card={card} />
     </div>,
     document.body,
