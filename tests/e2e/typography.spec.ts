@@ -8,7 +8,7 @@ const project = {
     { id: "db", kind: "database", label: "Database", x: 30, y: 345, service: "supabase", plan: "free" },
     { id: "ai", kind: "llm", label: "Assistant", x: 310, y: 345, service: "gemini-flash", plan: "paid" },
   ],
-  edges: [],
+  edges: ["api", "db", "ai"].map(target => ({ id: target, source: "web", target })),
   workload: { dau: 7200, requestsPerUser: 20, aiCallsPerUser: 3, tokensIn: 800, tokensOut: 300 },
 };
 

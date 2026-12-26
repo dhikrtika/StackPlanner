@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { defaults, v1, v2 } from "../canvases";
+import { feed, source, defaults, v1, v2 } from "../canvases";
 
 function layout(count: number, columns = 3, dx = 350, dy = 166) {
   const nodes = Array.from({ length: count }, (_, i) => ({
@@ -83,11 +83,11 @@ test("zoom keeps screen sizes, text, anchors and endpoints exact", async ({ page
 
 for (const usage of [69, 70, 100, 101]) {
   test(`small card at ${usage}%`, async ({ page }) => {
-    await open(page, JSON.stringify({ ...layout(1), workload: { ...defaults.workload, requestsPerUser: 1, dau: usage * 1728 } }));
+    await open(page, JSON.stringify({ ...layout(1), nodes: [...layout(1).nodes, source], edges: [feed("0")], workload: { ...defaults.workload, requestsPerUser: 1, dau: usage * 1728 } }));
     await zoom(page, 0.56);
-    const card = cards(page);
+    const card = cards(page).first();
     await expect(card).toHaveAttribute("data-status", usage < 70 ? "calm" : usage > 100 ? "over" : "warn");
-    await expect(card.locator('[data-row="status"]')).toHaveText(usage + "%");
+    await expect(card.locator('[data-row="status"]')).toHaveText(usage + "% " + Math.round(usage / 10) + "/s");
     await expect(card.getByTestId("node-cost")).toHaveCount(0);
     const box = (await card.boundingBox())!;
     const line = (await card.getByTestId("limit").boundingBox())!;

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { full } from "../canvases";
+import { source, feed, full } from "../canvases";
 import { CATALOG } from "../../src/core/catalog";
 import { WORKLOAD_MAX } from "../../src/shared/constants";
 
@@ -14,7 +14,9 @@ async function setDau(page: Page, value: string) {
 
 test("pick a service, scale traffic, find the bottleneck and switch plan", async ({ page }) => {
   await page.goto("/app");
+  await page.getByRole("button", { name: "Add Frontend" }).click();
   await page.getByRole("button", { name: "Add Database" }).click();
+  await card(page, "frontend").locator(".source").dragTo(card(page, "database").locator(".target"));
 
   // A new block is unconfigured until a service is picked; selecting it opens the inspector’s picker.
   await expect(card(page, "database")).toHaveAttribute("data-status", "unconfigured");
@@ -208,7 +210,7 @@ const largestStack = {
     service: s.id,
     plan: "paid",
   })),
-  edges: [],
+  edges: CATALOG.filter(s => s.kind !== "frontend").map(s => ({ id: s.id, source: "vercel", target: s.id })),
   workload: WORKLOAD_MAX,
 };
 
@@ -296,7 +298,7 @@ for (const [width, height] of [
 
 test("a very large cost is shortened everywhere, with the exact amount in its title", async ({ page }) => {
   await page.goto("/app");
-  const project = { ...largestStack, nodes: largestStack.nodes.filter((n) => n.id === "gemini-flash") };
+  const project = { ...largestStack, nodes: [...largestStack.nodes.filter((n) => n.id === "gemini-flash"), source], edges: [feed("gemini-flash")] };
   await page.evaluate((p) => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.reload();
 

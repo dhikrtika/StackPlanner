@@ -1,0 +1,99 @@
+import { expect, test, type Page } from "@playwright/test";
+import { nineParts } from "../canvases";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+const status = (page: Page, id: string) => node(page, id).locator('[data-row="status"]');
+
+async function open(page: Page, project: unknown) {
+  await page.goto("/");
+  await page.evaluate(text => localStorage.setItem("stackplanner:project", text), JSON.stringify(project));
+  await page.goto("/app");
+  await expect(node(page, "frontend")).toBeVisible();
+}
+
+test("routed peak, speed and all units appear on the saved cards", async ({ page }) => {
+  await open(page, nineParts);
+  const sql = node(page, "sql");
+  await expect(sql).toHaveAccessibleName("SQL database, SQL, near limit, 83 percent full, 417 requests per second at peak, 120 dollars a month");
+  await expect(page.locator('[data-row="status"]')).toHaveText([
+    "1,157/s", "29% 1,157/s", "12% 1,157/s", "72% 579/s", "72% 579/s",
+    "12% 1,157/s", "83% 417/s", "6% 58/s", "58% 58/s",
+  ]);
+  await expect(node(page, "frontend").getByTestId("gauge")).toHaveCount(0);
+  await expect(page.getByTestId("node-cost")).toHaveText([
+    "$20", "$70 · 2 units", "$36 · 2 units", "$70", "$70", "$50", "$120", "$10", "$50 · 2 units",
+  ]);
+  await sql.hover();
+  await expect(page.getByRole("tooltip").locator("div")).toHaveText([
+    "SQL · Custom", "Near limit: 83% of 500 requests per second",
+    "Receives 417 requests per second at peak.", "Runs out first, at about 1,200,000 daily users",
+  ]);
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(JSON.stringify(nineParts));
+  await page.locator('.react-flow__edge[data-id="cache-sql"]').focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await expect(status(page, "sql")).toHaveText("No traffic");
+  await expect(status(page, "sql").locator("svg")).toHaveCount(1);
+  await expect(sql.getByTestId("level")).toHaveCount(0);
+  await expect(sql.getByTestId("node-cost")).toHaveText("$120");
+  await sql.hover();
+  await expect(page.getByRole("tooltip")).toContainText("No traffic. Draw a line to it.");
+});
+
+test("a cycle leaves the downstream gauge empty", async ({ page }) => {
+  await open(page, { ...nineParts, edges: [...nineParts.edges, { id: "loop", source: "cache", target: "server1" }] });
+  for (const id of ["server1", "sql"]) {
+    await expect(status(page, id)).toHaveText("No result");
+    await expect(status(page, id).locator("svg")).toHaveCount(1);
+    await expect(node(page, id).getByTestId("gauge")).toBeVisible();
+    await expect(node(page, id).getByTestId("level")).toHaveCount(0);
+  }
+  await node(page, "sql").hover();
+  await expect(page.getByRole("tooltip")).toContainText("No result. It is in or behind a circle of lines.");
+});
+
+test("a queued worker shows peak fill with the average color", async ({ page }) => {
+  await open(page, { ...nineParts, nodes: nineParts.nodes.map(n => n.id === "worker" ? { ...n, capacity: 20 } : n) });
+  await expect(status(page, "worker")).toHaveText("145% 58/s");
+  const worker = node(page, "worker");
+  await expect(worker.getByTestId("level")).toHaveCSS("background-color", "rgb(110, 123, 116)");
+  await worker.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Falls behind at peak, the queue holds the rest.");
+});
+
+test("zero requests and zero users leave only the zero rate", async ({ page }) => {
+  for (const field of ["dau", "requestsPerUser"]) {
+    await open(page, { ...nineParts, workload: { ...nineParts.workload, [field]: 0 } });
+    await expect(status(page, "sql")).toHaveText("0/s");
+    await expect(status(page, "sql").locator("svg")).toHaveCount(0);
+  }
+});
+
+test("dragging among twenty connected parts has no task above 50 ms", async ({ page }) => {
+  const nodes = Array.from({ length: 20 }, (_, i) => ({
+    ...nineParts.nodes[i ? 3 : 0], id: i ? String(i) : "frontend", x: 30 + i % 4 * 215, y: 65 + Math.floor(i / 4) * 108,
+  }));
+  const edges = nodes.slice(1).map((n, i) => ({ id: "e" + i, source: nodes[i].id, target: n.id }));
+  await open(page, { ...nineParts, nodes, edges });
+  await expect(page.locator(".react-flow__edge-path")).toHaveCount(19);
+  await page.evaluate(() => document.fonts.ready);
+  const card = node(page, "frontend");
+  const box = (await card.boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + 30);
+  const monitor = await page.evaluateHandle(() => {
+    const times: number[] = [];
+    const observer = new PerformanceObserver(list => times.push(...list.getEntries().map(e => e.duration)));
+    observer.observe({ type: "longtask" });
+    return () => {
+      times.push(...observer.takeRecords().map(e => e.duration));
+      observer.disconnect();
+      return times;
+    };
+  });
+  await page.mouse.down();
+  await page.mouse.move(box.x + 110, box.y + 100, { steps: 40 });
+  await page.mouse.up();
+  expect((await card.boundingBox())!.x).toBeGreaterThan(box.x);
+  expect(await monitor.evaluate(stop => stop().filter(t => t > 50))).toEqual([]);
+});

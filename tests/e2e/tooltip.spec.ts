@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import type { Project } from "@/shared/types";
-import { defaults } from "../canvases";
+import { feed, source, defaults } from "../canvases";
 
 const name = "<b>😀" + "W".repeat(55);
 const project: Project = {
-  ...defaults, workload: { ...defaults.workload, dau: 5000 }, edges: [],
-  nodes: [name, "Backup"].map((label, i): Project["nodes"][number] => ({
+  ...defaults, workload: { ...defaults.workload, dau: 5000 }, edges: [feed("0"), feed("1")],
+  nodes: [...[name, "Backup"].map((label, i): Project["nodes"][number] => ({
     id: String(i), label, x: 70 + i * 350, y: 150, kind: "sql", service: "supabase", plan: "free",
-  })),
+  })), { ...source, x: 70 }],
 };
 
 // Mount the real client component with a local project and stub only Next navigation.
@@ -56,7 +56,7 @@ for (const view of ["builder", "shared"]) {
       await page.evaluate(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
       await page.goto("/app");
     }
-    const nodes = page.locator(".react-flow__node");
+    const nodes = page.locator('.react-flow__node:not([data-id="input"])');
     const first = nodes.first();
     const tip = page.getByRole("tooltip");
     await expect(first).toBeVisible();
@@ -76,7 +76,7 @@ for (const view of ["builder", "shared"]) {
       await expect.soft(tip).toContainText("SQL");
       await expect.soft(tip).toContainText("database space");
       expect.soft((await tip.innerText()).match(/4,200/g)).toHaveLength(1);
-      await expect(tip.locator("div")).toHaveText([name, "SQL · Supabase, Free", "Over limit: 120% of database space", "Runs out first, at about 4,200 daily users"]);
+      await expect(tip.locator("div")).toHaveText([name, "SQL · Supabase, Free", "Over limit: 120% of database space", "Receives 6 requests per second at peak.", "Runs out first, at about 4,200 daily users"]);
       await expect(tip).toHaveCSS("pointer-events", "none");
       await expect(tip).toHaveCSS("font-weight", "500");
       await expect(tip).toHaveCSS("line-height", "16px");
@@ -99,7 +99,7 @@ for (const view of ["builder", "shared"]) {
       await expect(nodes.last()).toBeFocused();
       await expect(tip).toContainText("Supabase, Free");
       await expect(tip).not.toContainText("Runs out first");
-      await expect(tip.locator("div")).toHaveText(["SQL · Supabase, Free", "Over limit: 120% of database space", "Runs out at about 4,200 daily users"]);
+      await expect(tip.locator("div")).toHaveText(["SQL · Supabase, Free", "Over limit: 120% of database space", "Receives 6 requests per second at peak.", "Runs out at about 4,200 daily users"]);
       await page.keyboard.press("Shift+Tab");
       await expect(tip).toContainText(name);
       const canvas = (await page.locator(".react-flow").boundingBox())!;
@@ -153,7 +153,7 @@ for (const view of ["builder", "shared"]) {
 test("Escape dismisses the focused tooltip before React Flow handles Escape", async ({ page }) => {
   await page.goto("/app");
   await page.getByRole("button", { name: "Add Database" }).click();
-  const node = page.locator(".react-flow__node");
+  const node = page.locator('.react-flow__node:not([data-id="input"])');
   const service = page.getByRole("combobox", { name: "Service" });
   await page.keyboard.press("Tab");
   await node.focus();
@@ -190,7 +190,7 @@ test("Escape dismisses the focused tooltip before React Flow handles Escape", as
 test("hovering a card leaves Escape available to number fields and the service menu", async ({ page }) => {
   await page.goto("/app");
   await page.getByRole("button", { name: "Add Database" }).click();
-  const node = page.locator(".react-flow__node");
+  const node = page.locator('.react-flow__node:not([data-id="input"])');
   await node.click();
   const field = page.locator('input[inputmode="numeric"]').first();
   await page.mouse.move(1, 1);
@@ -223,14 +223,14 @@ for (const view of ["builder", "shared"]) {
       await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
       await page.goto("/app");
     }
-    const node = page.locator(".react-flow__node").last();
+    const node = page.locator('.react-flow__node:not([data-id="input"])').last();
     await node.focus();
     await expect(page.getByRole("tooltip")).toBeVisible();
     const description = /Press enter or space to select a node.*arrow keys.*delete/i;
     if (view === "shared") await expect.soft(node).not.toHaveAccessibleDescription(description);
     else await expect.soft(node).toHaveAccessibleDescription(description);
     await expect(node).toHaveAccessibleDescription(/Supabase, Free/);
-    await expect(node).toHaveAccessibleName("Backup, SQL, over limit, 120 percent full, 25 dollars a month");
+    await expect(node).toHaveAccessibleName("Backup, SQL, over limit, 120 percent full, 6 requests per second at peak, 25 dollars a month");
     await expect(node.getByTestId("canvas-card")).toHaveAttribute("aria-hidden", "true");
   });
 }
@@ -239,7 +239,7 @@ test.describe("shared touch", () => {
   test.use({ hasTouch: true });
   test("tap shows details until a tap beside the card", async ({ page }) => {
     await shared(page);
-    await page.getByTestId("canvas-card").last().tap();
+    await page.getByTestId("canvas-card").nth(1).tap();
     const tip = page.getByRole("tooltip");
     await expect(tip).toBeVisible();
     await expect(tip).toContainText("SQL");
@@ -252,7 +252,7 @@ test.describe("shared touch", () => {
   test("a header tap also closes details", async ({ page }) => {
     await shared(page);
     const tip = page.getByRole("tooltip");
-    await page.getByTestId("canvas-card").last().tap();
+    await page.getByTestId("canvas-card").nth(1).tap();
     await expect(tip).toBeVisible();
     await page.locator("header").tap();
     await expect(tip).toBeHidden();
@@ -281,7 +281,7 @@ test("details stay above the users bar and inside the canvas", async ({ page }) 
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.goto("/app");
-  const node = page.locator(".react-flow__node").last();
+  const node = page.locator('.react-flow__node:not([data-id="input"])').last();
   await node.focus();
   const canvas = (await page.getByTestId("canvas").boundingBox())!;
   await node.evaluate((el, c) => {
@@ -310,28 +310,28 @@ test("forced colors keep the gauge level and limit visible", async ({ page }) =>
 test("million-dollar cards speak the full monthly cost", async ({ page }) => {
   const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
   const workload = { ...defaults.workload, dau: 1_000_000, aiCallsPerUser: 12, tokensIn: 760, tokensOut: 1000 };
-  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, workload, nodes: [node] });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, workload, nodes: [node, source], edges: [feed("0")] });
   await page.goto("/app");
   await expect(page.getByTestId("node-cost")).toHaveText("$3.11M");
-  await expect(page.locator(".react-flow__node")).toHaveAccessibleName(`${name}, LLM, no limit, 3,110,400 dollars a month`);
+  await expect(page.locator('.react-flow__node:not([data-id="input"])')).toHaveAccessibleName(`${name}, LLM, no limit, 694 requests per second at peak, 3,110,400 dollars a month`);
 });
 
 test("token services explain usage and speak the rounded card price", async ({ page }) => {
   const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
-  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node] });
+  await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node, source], edges: [feed("0")] });
   await page.goto("/app");
-  await page.getByTestId("canvas-card").hover();
+  await page.getByTestId("canvas-card").first().hover();
   await expect(page.getByTestId("node-cost")).toHaveText("$1,553");
-  await expect(page.locator(".react-flow__node")).toHaveAccessibleName(`${name}, LLM, no limit, 1,553 dollars a month`);
+  await expect(page.locator('.react-flow__node:not([data-id="input"])')).toHaveAccessibleName(`${name}, LLM, no limit, less than 1 request per second at peak, 1,553 dollars a month`);
   await expect(page.getByTestId("total-cost")).toHaveText("$1,552.50");
-  await expect(page.getByRole("tooltip").locator("div")).toHaveText([name, "LLM · Gemini 3.8 Flash, Paid", "No limit, you pay per token"]);
+  await expect(page.getByRole("tooltip").locator("div")).toHaveText([name, "LLM · Gemini 3.8 Flash, Paid", "No limit, you pay per token", "Receives less than 1 request per second at peak."]);
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/token.png" });
 });
 
 test("open details follow viewport movement and user changes, then release the description", async ({ page }) => {
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.goto("/app");
-  const node = page.locator(".react-flow__node").first();
+  const node = page.locator('.react-flow__node:not([data-id="input"])').first();
   const users = page.getByRole("textbox", { name: "Daily active users" });
   await users.fill("1000");
   const previous = await node.getAttribute("aria-describedby");
@@ -350,7 +350,7 @@ test("open details follow viewport movement and user changes, then release the d
 
 test("shared dots stay transparent on hover and keyboard focus", async ({ page }) => {
   await shared(page);
-  const node = page.locator(".react-flow__node").last();
+  const node = page.locator('.react-flow__node:not([data-id="input"])').last();
   await node.hover();
   await node.focus();
   await expect(node).toBeFocused();
@@ -365,7 +365,7 @@ for (const view of ["builder", "shared"]) {
     await page.setViewportSize({ width: 1440, height: 900 });
     const connected: Project = {
       ...project,
-      nodes: project.nodes.map((n, i) => ({ ...n, label: i ? "Backup" : "Primary" })),
+      nodes: project.nodes.slice(0, 2).map((n, i) => ({ ...n, label: i ? "Backup" : "Primary" })),
       edges: [{ id: "link", source: "0", target: "1" }],
     };
     if (view === "shared") await shared(page, connected);
@@ -388,7 +388,7 @@ for (const view of ["builder", "shared"]) {
 }
 
 test("shared handles cannot start a connection by dragging", async ({ page }) => {
-  await shared(page);
+  await shared(page, { ...project, edges: [] });
   const from = (await page.locator(".react-flow__handle.source").first().boundingBox())!;
   const to = (await page.locator(".react-flow__handle.target").last().boundingBox())!;
   await page.mouse.move(from.x + 3, from.y + 3);
@@ -400,9 +400,9 @@ test("shared handles cannot start a connection by dragging", async ({ page }) =>
 });
 
 for (const view of ["builder", "shared"]) {
-  test(`${view} explains the gauge only when there is room and a bar`, async ({ page }) => {
+  test(`${view} explains the gauge only when there is room and a configured part`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 850 });
-    const hint = page.getByText("The bar on each card shows how full it is. The line across it is the limit.", { exact: true });
+    const hint = page.getByText("Each card shows how full a part is and the requests per second it receives at peak.", { exact: true });
     if (view === "shared") await shared(page);
     else {
       await page.goto("/app");
