@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { nineParts as example } from "../canvases";
+import { formatCount, formatPercent, formatShortCount, sliderToDau } from "../../src/core/format";
 import { projectV3 } from "../../src/core/project";
+import { DAU_MAX, DAU_MIN } from "../../src/shared/constants";
 import { flowToProject, projectToFlow } from "../../src/ui/flowMapping";
+import { cardTraffic, rateLabel } from "../../src/ui/traffic";
 
 const nineParts = flowToProject(projectToFlow(projectV3.parse(example)));
 
@@ -24,6 +27,7 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
     "1,157/s", "29% 1,157/s", "12% 1,157/s", "72% 579/s", "72% 579/s",
     "12% 1,157/s", "83% 417/s", "6% 58/s", "58% 58/s",
   ]);
+  await expect(status(page, "sql").locator("[data-wide]")).toHaveCount(0);
   await expect(node(page, "frontend").getByTestId("gauge")).toHaveCount(0);
   await expect(page.getByTestId("node-cost")).toHaveText([
     "$20", "$70 · 2 units", "$36 · 2 units", "$70", "$70", "$50", "$120", "$10", "$50 · 2 units",
@@ -49,6 +53,55 @@ test("routed peak, speed and all units appear on the saved cards", async ({ page
   await expect(page.getByTestId("inspector")).toContainText("No traffic. Draw a line to it.");
   await expect(page.getByLabel("Service", { exact: true })).toBeVisible();
 });
+
+for (const wide of [false, true]) {
+  test(`card rates match At peak from the first frame through continuous slider input (wide: ${wide})`, async ({ page }) => {
+    const project = wide ? {
+      ...nineParts,
+      nodes: nineParts.nodes.map(n => n.id === "sql" ? { ...n, capacity: 0.0001 } : n),
+      workload: { ...nineParts.workload, dau: DAU_MAX, requestsPerUser: 100_000, peakFactor: 100 },
+    } : nineParts;
+    const positions = Array.from({ length: 45 }, (_, i) => wide ? 998 - i * 2 : 437 + i * 9);
+    const users = [project.workload.dau, ...positions.map(p => sliderToDau(p, DAU_MIN, DAU_MAX))];
+    expect(new Set(users).size).toBe(users.length);
+    const expected = users.map(dau => {
+      const { cards } = cardTraffic({ ...project, workload: { ...project.workload, dau } });
+      const sql = cards.get("sql")!.flow!;
+      const peak = cards.get("frontend")!.flow!.peak.total;
+      return [formatCount(dau) + " daily users", formatPercent(sql.percent!) + " " + rateLabel(sql.peak.total),
+        rateLabel(peak), (peak >= 10_000 ? formatShortCount(peak) : formatCount(peak)) + " req/s", wide];
+    });
+
+    // Start before navigation so Playwright's visibility checks cannot skip the first paint.
+    await page.addInitScript(steps => {
+      if (location.pathname !== "/app") return;
+      const frames: (string | boolean)[][] = [];
+      const row = (id: string) => document.querySelector(`[data-id="${id}"] [data-row="status"]`);
+      const sample = () => {
+        const slider = document.querySelector<HTMLInputElement>('input[type="range"]');
+        const sql = row("sql");
+        if (!slider || !sql) return void requestAnimationFrame(sample);
+        const peak = Array.from(document.querySelectorAll("footer p")).find(p => p.textContent === "At peak")!;
+        frames.push([slider.getAttribute("aria-valuetext")!, sql.textContent!.trim(),
+          row("frontend")!.textContent!.trim(), peak.nextElementSibling!.textContent!, !!sql.querySelector("[data-wide]")]);
+        const next = steps.shift();
+        if (next === undefined) {
+          Object.assign(window, { framesRead: frames });
+          return;
+        }
+        // Sample before any deferred update queued by the input handler.
+        requestAnimationFrame(sample);
+        slider.valueAsNumber = next;
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      requestAnimationFrame(sample);
+    }, positions);
+    await open(page, project);
+    const frames = await page.waitForFunction(() => (window as Window & { framesRead?: unknown[] }).framesRead);
+    expect(await frames.jsonValue()).toEqual(expected);
+    if (wide) await expect(status(page, "sql").locator("[data-wide]")).toHaveCount(1);
+  });
+}
 
 test("a cycle leaves the downstream gauge empty", async ({ page }) => {
   await open(page, { ...nineParts, edges: [...nineParts.edges, { id: "loop", source: "cache", target: "server1" }] });
@@ -110,12 +163,8 @@ test("dragging among twenty connected parts has no task above 50 ms", async ({ p
   expect(await monitor.evaluate(stop => stop().filter(t => t > 50))).toEqual([]);
 });
 
-test("a five-digit percentage keeps priority over a million-scale rate at both sizes", async ({ page }) => {
-  await open(page, {
-    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 10000 }], edges: [],
-    workload: { ...nineParts.workload, requestsPerUser: 20000 },
-  });
-  const card = node(page, "frontend");
+async function checkCardSizes(page: Page, id: string, expected: string, icon: boolean, peak?: string) {
+  const card = node(page, id);
   for (const width of [188, 156]) {
     if (width === 156) {
       await page.locator(".react-flow__pane").evaluate(el => {
@@ -125,12 +174,107 @@ test("a five-digit percentage keeps priority over a million-scale rate at both s
       });
     }
     await expect(card.getByTestId("canvas-card")).toHaveCSS("width", width + "px");
-    const row = status(page, "frontend");
-    await expect(row).toHaveText("12k% 1.2M/s");
+    const row = status(page, id);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(row).toHaveText(expected);
+    await expect(row.locator("svg")).toHaveCount(icon ? 1 : 0);
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await card.hover();
-    await expect(page.getByRole("tooltip")).toContainText("Receives 1,157,407 requests per second at peak.");
+    expect(await row.evaluate(el => {
+      const rate = el.lastElementChild!;
+      const range = document.createRange();
+      range.selectNodeContents(rate);
+      return range.getBoundingClientRect().width <= rate.getBoundingClientRect().width;
+    })).toBe(true);
+    const box = (await row.boundingBox())!;
+    const kind = (await card.locator("[data-icon]").boundingBox())!;
+    expect(box.x + box.width).toBeLessThan((await card.getByTestId("gauge").boundingBox())!.x);
+    expect(kind.x + kind.width <= box.x || kind.y + kind.height <= box.y).toBe(true);
+    if (peak) {
+      await card.hover();
+      await expect(page.getByRole("tooltip")).toContainText(peak);
+    }
   }
+}
+
+test("a five-digit percentage keeps priority over a million-scale rate at both sizes", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 10000 }], edges: [],
+    workload: { ...nineParts.workload, requestsPerUser: 20000 },
+  });
+  await checkCardSizes(page, "frontend", "12k% 1.2M/s", true, "Receives 1,157,407 requests per second at peak.");
+});
+
+for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
+  ["12k% 1.2M/s", 1_000_000, 20000, 5, 10000, true],
+  ["7235% 578.7M/s", 10_000_000, 100000, 50, 7_999_000, true],
+  ["1158% 11.6K/s", 1_000_500, 200, 5, 1000, true],
+  ["100M% 578.7M/s", 10_000_000, 100000, 50, 579, true],
+  ["1200B% 578.7M/s", 10_000_000, 100000, 50, 0.05, true],
+  ["100% 578.7M/s", 10_000_000, 100000, 50, 579_000_000, true],
+  ["83% 578.7M/s", 10_000_000, 100000, 50, 700_000_000, true],
+  ["58% 578.7M/s", 10_000_000, 100000, 50, 1_000_000_000, false],
+] as const) {
+  test(`both card sizes show ${expected} with wider text`, async ({ page }) => {
+    await open(page, {
+      ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity }], edges: [],
+      workload: { ...nineParts.workload, dau, requestsPerUser, peakFactor },
+    });
+    // 0.04em per character adds at least 6% to these tabular labels.
+    await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.04em }' });
+    await checkCardSizes(page, "frontend", expected, icon);
+  });
+}
+
+test("the compact row makes room as soon as the warning icon appears", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 700_000_000 }], edges: [],
+    workload: { ...nineParts.workload, dau: 8_400_000, requestsPerUser: 100_000, peakFactor: 50 },
+  });
+  await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.04em }' });
+  await checkCardSizes(page, "frontend", "69% 486.1M/s", false);
+  const row = status(page, "frontend");
+  await expect(row.locator("[data-wide]")).toHaveCount(0);
+  // At 8.5M users only the icon changes the width of the tabular labels.
+  const frame = await row.evaluate(el => new Promise(resolve => {
+    const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+    requestAnimationFrame(() => resolve([el.textContent, !!el.querySelector("svg"), !!el.querySelector("[data-wide]")]));
+    slider.valueAsNumber = 986;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }));
+  expect(frame).toEqual(["70% 491.9M/s", true, true]);
+});
+
+// Behind a queue, even a four-digit peak can have a calm or near-limit average.
+for (const [capacity, expected, icon] of [[7_999_000, "7235% 578.7M/s", true], [10_000_000, "5787% 578.7M/s", false]] as const) {
+  for (const spacing of ["normal", "0.04em"]) {
+    test(`queued peak ${expected} fits at both sizes with ${spacing} spacing`, async ({ page }) => {
+      const [frontend, queue, worker] = [nineParts.nodes[0], nineParts.nodes[7], nineParts.nodes[8]];
+      await open(page, {
+        ...nineParts,
+        nodes: [frontend, { ...queue, x: 350, y: 100 }, { ...worker, x: 700, y: 100, units: 1, capacity }],
+        edges: [{ id: "in", source: "frontend", target: "queue" }, { id: "out", source: "queue", target: "worker" }],
+        workload: { ...nineParts.workload, dau: 5_000_000, requestsPerUser: 100000, peakFactor: 100 },
+      });
+      await page.addStyleTag({ content: `[data-row="status"] > span { letter-spacing: ${spacing} }` });
+      await expect(node(page, "worker").getByTestId("canvas-card")).toHaveAttribute("data-status", icon ? "warn" : "calm");
+      await checkCardSizes(page, "worker", expected, icon);
+    });
+  }
+}
+
+test("the rate returns when the percentage no longer needs the whole row", async ({ page }) => {
+  await open(page, {
+    ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 7_999_000 }], edges: [],
+    workload: { ...nineParts.workload, dau: 10_000_000, requestsPerUser: 100000, peakFactor: 50 },
+  });
+  const row = status(page, "frontend");
+  const wide = await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 5px }' });
+  await expect(row).toHaveText("7235%");
+  await wide.evaluate(el => { el.textContent = ""; });
+  await expect(row).toHaveText("7235% 578.7M/s");
 });
 
 for (const mode of ["pointer", "keyboard"]) {

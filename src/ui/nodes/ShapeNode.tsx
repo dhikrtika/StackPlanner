@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/react";
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { Status } from "@/core/costEngine";
 import { formatCount, formatPercent, formatShortCount, formatUSD } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
@@ -59,19 +59,42 @@ export function cardDescription(data: CardData, card: CardTraffic | undefined) {
   return words.join(", ");
 }
 
-// Measure in card pixels, independent of the viewport transform and font loading.
-function Rate({ rate }: { rate: number }) {
+// Compare both widths in the same viewport, keeping fractional glyph widths.
+function Rate({ rate, percent, status, small }: { rate: number; percent: string; status: Status; small: boolean }) {
   const slot = useRef<HTMLSpanElement>(null);
   const text = rateLabel(rate);
+  const fit = useEffectEvent(() => {
+    const el = slot.current!;
+    const range = document.createRange();
+    const overflows = () => range.getBoundingClientRect().width > el.getBoundingClientRect().width;
+    // Restore a hidden rate for measurement without rewriting visible text.
+    if (!el.textContent) el.textContent = text;
+    range.selectNodeContents(el);
+    // Try beside the component icon, then use the space below it.
+    el.removeAttribute("data-wide");
+    if (!overflows()) return;
+    el.setAttribute("data-wide", "");
+    if (overflows()) el.textContent = "";
+  });
+
+  // Tabular digits can change without changing the fit. Keep punctuation and units.
+  const shape = (percent + text).replace(/\d/g, "0");
   useLayoutEffect(() => {
     const el = slot.current!;
-    const observer = new ResizeObserver(() => {
-      el.textContent = text;
-      if (el.scrollWidth > el.clientWidth) el.textContent = "";
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
+    if (el.textContent) el.textContent = text;
   }, [text]);
+  useLayoutEffect(() => { fit(); }, [shape, status, small]);
+
+  useLayoutEffect(() => {
+    // Widening the row also resizes the slot. Fit outside the observer callback.
+    let frame: number;
+    const observer = new ResizeObserver(() => { frame = requestAnimationFrame(() => fit()); });
+    observer.observe(slot.current!);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   return <span ref={slot} className="h-4 min-w-0 flex-1 overflow-hidden text-xs font-normal text-muted" />;
 }
 
@@ -83,6 +106,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
   const card = useTraffic().cards.get(id);
   const status = card?.configured ? card.status : "unconfigured";
   const flow = card?.flow;
+  const percent = !card?.idle && flow?.percent != null ? formatPercent(flow.percent) : "";
   const cost = card?.cost;
   const border = selected ? 2.5 : status === "over" ? 2 : 1.5;
   const color = selected ? "text-ink" : status === "over" ? "text-status-over" : "text-control";
@@ -97,7 +121,7 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
       className={`pointer-events-auto relative origin-top-left rounded bg-surface ${color}`}
       style={{ width, height, transform: `scale(${1 / zoom})` }}
     >
-      <div className="flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
+      <div className="card-content flex h-full items-center overflow-hidden rounded" style={{ gap, paddingLeft: padding }}>
         <KindIcon kind={data.componentKind} />
         <div className={`flex flex-col text-ink ${small ? "" : "gap-px"}`} style={{ width: text }}>
           <p data-row="name" className={`line-clamp-2 wrap-anywhere ${small ? "text-strong" : "text-card leading-[1.125rem]"}`}>{name}</p>
@@ -109,14 +133,14 @@ export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowN
             </p>
           ) : flow && (
             <p data-row="status" className={`flex items-center gap-[5px] overflow-hidden whitespace-nowrap ${statusText} tabular-nums ${card.status === "calm" ? "text-ink" : STATUS_STYLE[card.status].text}`}>
-              {!card.idle && flow.percent !== null && (
+              {percent && (
                 <span className="flex shrink-0 items-center gap-[5px]">
                   {status === "warn" && <TriangleIcon size={13} />}
                   {status === "over" && <OverIcon size={13} />}
-                  {formatPercent(flow.percent)}
+                  {percent}
                 </span>
               )}{" "}
-              <Rate rate={flow.peak.total} />
+              <Rate rate={flow.peak.total} percent={percent} status={card.status} small={small} />
             </p>
           )}
           {!small && card?.configured && cost && (
