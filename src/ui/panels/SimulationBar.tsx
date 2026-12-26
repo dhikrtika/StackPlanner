@@ -1,10 +1,9 @@
 "use client";
 
 import { AmountInput, useAmountErrors } from "./AmountInput";
-import { useTraffic } from "../traffic";
+import { TargetFields, TargetResults } from "./TargetResults";
 import { SLIDER_STEPS, dauToSlider, formatCount, formatShortCount, sliderToDau, stepDau } from "@/core/format";
 import { DAU_MAX, DAU_MIN, WORKLOAD_MAX } from "@/shared/constants";
-import { Cost } from "../cost";
 import { useCanvas } from "../storeContext";
 
 function DailyUsersSlider({ dau, onChange }: { dau: number; onChange: (dau: number) => void }) {
@@ -55,39 +54,36 @@ const fields = [
 export function SimulationBar() {
   const workload = useCanvas(s => s.workload);
   const setWorkload = useCanvas(s => s.setWorkload);
-  const { result } = useTraffic();
   const { messages, report } = useAmountErrors();
   const peak = workload.dau * workload.requestsPerUser / 86_400 * workload.peakFactor;
   const exact = formatCount(peak);
   const shown = peak > 0 && peak < 1 ? "<1" : peak >= 10_000 ? formatShortCount(peak) : exact;
 
   return (
-    <footer className="flex h-[108px] shrink-0 gap-5 border-t border-line bg-surface px-6 pt-[13px] tabular-nums" aria-label="Simulation">
-      <div className="w-[356px] shrink-0">
-        <div className="grid grid-cols-[106px_92px_58px_64px] gap-3">
-          {fields.map(([key, label, min, max, suffix]) => (
-            <label key={key} className="relative z-10 flex flex-col gap-[5px] text-xs font-medium text-muted">
-              <span>{label}</span>
-              <AmountInput label={label} value={workload[key]} min={min} max={max} suffix={suffix}
-                report={report} onCommit={value => setWorkload({ [key]: value })}
-                className="h-9 w-full rounded border border-control bg-surface px-1.5 text-field text-ink focus:border-ink" />
-            </label>
-          ))}
+    <footer className="grid h-[184px] shrink-0 grid-rows-[81px_1fr] min-[1360px]:h-[108px] min-[1360px]:grid-cols-[864px_1fr] min-[1360px]:grid-rows-1 border-t border-line bg-surface px-6 pt-[13px] tabular-nums" aria-label="Simulation">
+      <div data-bar-row className="flex gap-5">
+        <div className="w-[356px] shrink-0">
+          <div className="grid grid-cols-[106px_92px_58px_64px] gap-3">
+            {fields.map(([key, label, min, max, suffix]) => (
+              <label key={key} className="relative z-10 flex flex-col gap-[5px] text-xs font-medium text-muted">
+                <span>{label}</span>
+                <AmountInput label={label} value={workload[key]} min={min} max={max} suffix={suffix}
+                  report={report} onCommit={value => setWorkload({ [key]: value })}
+                  className="h-9 w-full rounded border border-control bg-surface px-1.5 text-field text-ink focus:border-ink" />
+              </label>
+            ))}
+          </div>
+          {messages.length ? <div className="mt-2">{messages}</div> :
+            <DailyUsersSlider dau={workload.dau} onChange={dau => setWorkload({ dau })} />}
         </div>
-        {messages.length ? <div className="mt-2">{messages}</div> :
-          <DailyUsersSlider dau={workload.dau} onChange={dau => setWorkload({ dau })} />}
+        <div className="w-[104px] shrink-0 whitespace-nowrap">
+          <p className="text-xs font-medium text-muted">At peak</p>
+          <p className="mt-3 text-panel text-ink" title={peak >= 10_000 ? `${exact} req/s` : undefined}>{shown} req/s</p>
+        </div>
+        <div className="mt-0.5 h-[76px] w-px bg-line" aria-hidden />
+        <TargetFields />
       </div>
-      <div className="w-[104px] shrink-0 whitespace-nowrap">
-        <p className="text-xs font-medium text-muted">At peak</p>
-        <p className="mt-3 text-panel text-ink" title={peak >= 10_000 ? `${exact} req/s` : undefined}>{shown} req/s</p>
-      </div>
-      <div className="mt-0.5 h-[76px] w-px bg-line" aria-hidden />
-      <div className="ml-auto flex flex-col items-end">
-        <span className="text-xs text-muted">Total per month</span>
-        <span className="whitespace-nowrap text-total text-ink" data-testid="total-cost">
-          <Cost amount={result?.totalCost ?? 0} />
-        </span>
-      </div>
+      <TargetResults />
     </footer>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { DAYS_PER_MONTH, formatQuantity } from "@/core/costEngine";
-import { formatCount, formatUSD, roundAbout } from "@/core/format";
+import { formatCount, formatUSD } from "@/core/format";
 import { cardName } from "../nodes/ShapeNode";
 import { rateWords, useTraffic } from "../traffic";
 import { breakingPoint, Cost, planLine } from "../cost";
@@ -65,8 +65,7 @@ export function ProjectSummary({ nodes }: { nodes: FlowNode[] }) {
           <span className="wrap-anywhere">
             {limit.kind === "plan" ? `${planLine(first.card, false, " ")} runs out of ${limit.meter.runsOutOf}`
               : <><bdi>{first.label}</bdi> reaches its limit of {rateWords(limit.capacity)}</>} first,{" "}
-            {roundAbout(at) > 1 && "at about "}
-            <span className="tabular-nums">{roundAbout(at) > 1 ? `${formatCount(roundAbout(at))} daily users` : breakingPoint(at)}.</span>
+            <span className="tabular-nums">{breakingPoint(at)}.</span>
           </span>
         </p>
       ) : (

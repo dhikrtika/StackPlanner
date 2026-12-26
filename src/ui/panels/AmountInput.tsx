@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { formatAmount, formatCount, parseAmount } from "@/core/format";
+import { flushSync } from "react-dom";
+import { formatAmount, formatCount, formatShortCount, parseAmount } from "@/core/format";
 
 /** Show the latest refusal in the group's message row. Keep each draft's own description. */
 export function useAmountErrors() {
@@ -23,18 +24,23 @@ export function useAmountErrors() {
   return { report, messages };
 }
 
-export function AmountInput({
-  value, min = 0, max, suffix = "", onCommit, report, label, className,
-}: {
-  value: number;
+type Props = {
   min?: number;
   max: number;
-  suffix?: "" | "x" | "%";
-  onCommit: (value: number) => void;
   report: (id: string, message?: string) => void;
   label: string;
   className: string;
-}) {
+} & (
+  | { target?: never; suffix?: "" | "x" | "%"; value: number; onCommit: (value: number) => void }
+  | { target: "$" | "%"; suffix?: never; value: number | null; onCommit: (value: number | null) => void }
+);
+
+export function AmountInput(props: Props) {
+  const { value, min = 0, max, suffix = "", target, report, label, className } = props;
+  const [focused, setFocused] = useState(false);
+  const exact = value === null ? "" : target === "$" ? "$" + value : target === "%" ? value + "%" : formatAmount(value, suffix);
+  const compact = target && value !== null && exact.length > 8;
+  const shown = compact && !focused ? target === "$" ? "$" + formatShortCount(value) : +value.toFixed(3) + "%" : exact;
   const id = useId();
   const cancelled = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -51,13 +57,23 @@ export function AmountInput({
       return;
     }
     if (draft === null) return;
-    const parsed = parseAmount(draft, suffix);
-    if (parsed === null || parsed < min || parsed > max || (!suffix && !Number.isInteger(parsed))) {
-      setInvalid(true);
-      report(id, `${label}: ${min} to ${suffix === "%" ? "100%" : formatCount(max)}.`);
+    if (props.target && !draft.trim()) {
+      props.onCommit(null);
+      reset();
       return;
     }
-    onCommit(parsed);
+    const raw = target === "$" ? draft.trim().replace(/^\$/, "") : target === "%" ? draft.trim().replace(/%$/, "") : draft;
+    const parsed = parseAmount(raw, suffix);
+    const fraction = !suffix && !target && parsed !== null && !Number.isInteger(parsed);
+    if (parsed === null || parsed < min || parsed > max || fraction) {
+      setInvalid(true);
+      const range = target === "$" ? "Monthly cost: $0 to $1,000,000,000, or empty for no target."
+        : target === "%" ? "Fullest part: 1 to 1,000%, or empty for no target."
+        : `${label}: ${fraction ? "whole numbers from " : ""}${min} to ${suffix === "%" ? "100%" : formatCount(max)}.`;
+      report(id, range);
+      return;
+    }
+    props.onCommit(parsed);
     reset();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -73,11 +89,17 @@ export function AmountInput({
       aria-label={label}
       aria-invalid={invalid || undefined}
       aria-describedby={invalid ? id : undefined}
-      inputMode={suffix ? "decimal" : "numeric"}
-      value={draft ?? formatAmount(value, suffix)}
+      placeholder={target ? "None" : undefined}
+      title={compact ? exact : undefined}
+      inputMode={target || suffix ? "decimal" : "numeric"}
+      value={draft ?? shown}
       onChange={e => setDraft(e.target.value)}
-      onFocus={e => e.currentTarget.select()}
-      onBlur={commit}
+      onFocus={e => {
+        // Expanding a compact value after select() would move the caret to the end.
+        if (target) flushSync(() => setFocused(true));
+        e.currentTarget.select();
+      }}
+      onBlur={() => { setFocused(false); commit(); }}
       onKeyDown={onKeyDown}
       className={className}
     />

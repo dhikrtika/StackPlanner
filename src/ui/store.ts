@@ -23,6 +23,7 @@ export interface CanvasState extends FlowProject {
   /** Picks a catalog service for a node (null clears it). The plan resets to free. */
   setService: (nodeId: string, service: string | null) => void;
   setPlan: (nodeId: string, plan: PlanChoice) => void;
+  setTargets: (patch: Partial<Project["targets"]>) => void;
   setWorkload: (patch: Partial<Workload>) => void;
   /** Selects one node (or none), like clicking it on the canvas. */
   selectNode: (nodeId: string | null) => void;
@@ -202,6 +203,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       setPlan: (nodeId, plan) =>
         set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, plan } } : n)) }),
 
+      setTargets: (patch) => set({ targets: { ...get().targets, ...patch } }),
       setWorkload: (patch) => set({ workload: { ...get().workload, ...patch } }),
 
       selectNode: (nodeId) =>

@@ -31,8 +31,10 @@ export function planLine(result: CardTraffic, overHint = false, separator = " ·
   return `${service.name}${separator}${service.paidPlan.name}`;
 }
 
-export function breakingPoint(dau: number, text?: string): string {
-  const count = roundAbout(dau);
+export function breakingPoint(dau: number, prefix = "at about "): string {
   if (dau < 1) return "below 1 daily user";
-  return text ?? (count === 1 ? "at about 1 daily user" : `at about ${formatCount(count)} daily users`);
+  // Preserve whole thousands such as 432,000 even with floating-point noise.
+  const thousands = Math.round(dau / 1000) * 1000;
+  const count = Math.abs(thousands - dau) < 1e-6 ? thousands : roundAbout(dau);
+  return count === 1 ? "at about 1 daily user" : `${prefix}${formatCount(count)} daily users`;
 }

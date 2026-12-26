@@ -114,10 +114,10 @@ function combine(project: Project, catalog: Catalog, traffic: Traffic) {
     if (at != null && (!firstToBreak || at < firstToBreak.breaksAt)) firstToBreak = { id, breaksAt: at };
   }
   const fullest = problems.some((p) => p.kind === "cycle") ? null
-    : maximum(ids, targets.maxPercent ?? undefined, (id) => nodes[id]!.judgedPercent);
+    : maximum(ids, targets.maxPercent ?? Infinity, (id) => nodes[id]!.judgedPercent);
   const cost = uncertainCost ? null : maximum(ids, targets.maxCost ?? undefined, (id) => costs[id].value, totalCost);
-  return { nodes, lines, costs, totalCost, firstToBreak, problems, singlePoints,
-    targets: { fullest, cost, singlePoint: traffic.targets.singlePoint } };
+  return { nodes, lines, costs, totalCost, firstToBreak, problems, singlePoints, uncertainCost, fullestId: fullest?.id,
+    targets: { fullest: targets.maxPercent === null ? null : fullest, cost, singlePoint: traffic.targets.singlePoint } };
 }
 
 /** Combine saved traffic and pricing without editing the project or contacting services. */

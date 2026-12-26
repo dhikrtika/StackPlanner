@@ -140,9 +140,9 @@ const DRIVER_NAMES: Record<Driver, string> = {
 const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const amount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
 
-/** The usage chain in words, e.g. "5,000 DAU × 20 requests × 30 days × 0.000025 GB = 75 GB". */
+/** The usage chain in words, e.g. "5,000 daily users × 20 requests × 30 days × 0.000025 GB = 75 GB". */
 export function meterFormula(m: MeterDef, w: Workload, usage: number, dailyUse?: number): string {
-  const steps = dailyUse === undefined ? [`${count.format(w.dau)} DAU`] : [];
+  const steps = dailyUse === undefined ? [`${count.format(w.dau)} daily users`] : [];
   if (dailyUse !== undefined) steps.push(`${formatAmount(dailyUse)} ${m.driver === "requests" ? "requests" : "AI calls"}/day`);
   else if (m.driver === "requests") steps.push(`${count.format(w.requestsPerUser)} requests`);
   else steps.push(`${count.format(w.aiCallsPerUser)} AI calls`);

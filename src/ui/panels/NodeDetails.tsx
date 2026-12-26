@@ -2,7 +2,7 @@
 
 import { CATALOG } from "@/core/catalog";
 import { formatQuantity, statusFor, type ServiceDef } from "@/core/costEngine";
-import { formatCount, formatPercent, formatUSD, roundAbout } from "@/core/format";
+import { formatCount, formatPercent, formatUSD } from "@/core/format";
 import { NODE_KIND_META, WORKLOAD_MAX } from "@/shared/constants";
 import type { PlanChoice } from "@/shared/types";
 import { breakingPoint, Cost, summaryLine } from "../cost";
@@ -104,7 +104,7 @@ function Meters({ result, dau }: { result: CardTraffic; dau: number }) {
   const capped = meters.filter((m) => m.percent !== null || result.service?.kind !== "llm");
   if (capped.length === 0) return null;
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-2 max-[1360px]:gap-1">
       <SectionLabel right={`@ ${formatCount(dau)} daily users`}>
         {result.plan === "free" ? "Usage vs free tier" : "Usage vs plan"}
       </SectionLabel>
@@ -158,7 +158,7 @@ function Formula({ result }: { result: CardTraffic }) {
   const credit = service?.paidPlan.credit ?? 0;
   if (!service && source !== "fixed") return null;
   return (
-    <section className="flex flex-col gap-1.5 border-t border-line pt-2" aria-label="Where this number comes from">
+    <section className="flex flex-col gap-1.5 border-t border-line pt-2 max-[1360px]:gap-1 max-[1360px]:pt-1" aria-label="Where this number comes from">
       <h3 className="flex items-center gap-1.5 text-strong text-ink">
         <InfoIcon size={13} className="text-muted" /> Where this number comes from
       </h3>
@@ -194,7 +194,8 @@ function Formula({ result }: { result: CardTraffic }) {
       </div>
       {service && <>
         <p className="text-xs text-muted">
-          Assumes {lowerFirst(meters.map((m) => m.assumption.replace(/^≈ /, "~")).join("; "))}. {service.note}
+          {service.kind !== "llm" && <>Assumes {lowerFirst(meters.map((m) => m.assumption.replace(/^≈ /, "~")).join("; "))}. </>}
+          {service.note}
         </p>
         <Source service={service} />
       </>}
@@ -234,7 +235,7 @@ export function NodeDetails({ node }: { node: FlowNode }) {
   const options = CATALOG.filter((s) => s.kind === kind);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 max-[1360px]:gap-1">
       <header className="flex items-start gap-3">
         <GlyphBox kind={kind} />
         <div className="min-w-0 flex-1">
@@ -247,12 +248,12 @@ export function NodeDetails({ node }: { node: FlowNode }) {
       </header>
 
       {result.configured && cost && (
-        <section className="flex items-start justify-between gap-3 border-y border-line py-2" data-testid="node-summary">
+        <section className="flex items-start justify-between gap-3 border-y border-line py-2 max-[1360px]:py-1" data-testid="node-summary">
           <div className="flex flex-col gap-1">
             {message ? <p className="text-body text-ink">{message === "No traffic" ? "No traffic. Draw a line to it." : "No result. It is in or behind a circle of lines."}</p> : <SummaryLine result={result} />}
             {!message && flow?.breaksAt != null && (
               <span className="tabular-nums text-xs text-muted">
-                Breaks {breakingPoint(flow.breaksAt, `at ~${formatCount(roundAbout(flow.breaksAt))} daily users`)}
+                Breaks {breakingPoint(flow.breaksAt, "at ~")}
               </span>
             )}
           </div>
@@ -263,7 +264,7 @@ export function NodeDetails({ node }: { node: FlowNode }) {
         </section>
       )}
 
-      <section className="flex flex-col gap-2">
+      <section className="flex flex-col gap-2 max-[1360px]:gap-1">
         <SectionLabel>Service &amp; plan</SectionLabel>
         <div className="relative">
           <select

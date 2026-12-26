@@ -13,7 +13,7 @@ export function Inspector() {
     <aside
       aria-label="Inspector"
       data-testid="inspector"
-      className="w-80 shrink-0 overflow-y-auto border-l border-line bg-surface px-4 py-[14px]"
+      className="w-80 shrink-0 overflow-y-auto border-l border-line bg-surface px-4 py-[14px] max-[1360px]:py-2"
     >
       {node ? (
         <NodeDetails node={node} />
