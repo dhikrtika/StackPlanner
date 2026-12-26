@@ -32,9 +32,8 @@ export function useCost(): ProjectResult {
 
 /** A monthly cost. Very large ones are shortened, with the exact amount as a tooltip (also on read-only cards, which ignore the pointer). */
 export function Cost({ amount, card = false }: { amount: number; card?: boolean }) {
-  const exact = formatUSD(amount);
   const shown = card ? formatCardCost(amount) : formatCost(amount);
-  return shown === exact || amount < 1_000_000 ? shown : <span title={exact} className="pointer-events-auto">{shown}</span>;
+  return amount < 1_000_000 ? shown : <span title={formatUSD(amount)} className="pointer-events-auto">{shown}</span>;
 }
 
 /** Where a service stands on its plan, for the top of the side panel. */
@@ -57,9 +56,8 @@ export function planLine(result: NodeResult, overHint = false, separator = " · 
   return `${service.name}${separator}${service.paidPlan.name}`;
 }
 
-export function breakingPoint(dau: number, compact = false) {
+export function breakingPoint(dau: number, text?: string): string {
   const count = roundAbout(dau);
-  const text = dau < 1 ? "below 1 daily user" : count === 1 ? "at about 1 daily user" : null;
-  if (!compact) return text ?? `at about ${formatCount(count)} daily users`;
-  return <>{!text && "at about "}<span className="tabular-nums text-xs font-medium text-ink">{text ?? `${formatCount(count)} DAU`}.</span></>;
+  if (dau < 1) return "below 1 daily user";
+  return text ?? (count === 1 ? "at about 1 daily user" : `at about ${formatCount(count)} daily users`);
 }

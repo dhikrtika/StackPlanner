@@ -5,7 +5,7 @@ import { formatQuantity, statusFor, type NodeResult, type ServiceDef } from "@/c
 import { formatCount, formatUSD, roundAbout } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import type { PlanChoice } from "@/shared/types";
-import { Cost, summaryLine } from "../cost";
+import { breakingPoint, Cost, summaryLine } from "../cost";
 import type { FlowNode } from "../flowMapping";
 import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, TriangleIcon, OverIcon } from "../icons";
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
@@ -218,7 +218,7 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
             <SummaryLine result={result} />
             {result.breakingDau !== null && (
               <span className="tabular-nums text-xs text-muted">
-                {result.breakingDau < 1 ? "Breaks below 1 daily user" : `Breaks at ~${formatCount(roundAbout(result.breakingDau))} DAU`}
+                Breaks {breakingPoint(result.breakingDau, `at ~${formatCount(roundAbout(result.breakingDau))} DAU`)}
               </span>
             )}
           </div>

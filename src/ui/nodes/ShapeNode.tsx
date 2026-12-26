@@ -2,7 +2,7 @@
 
 import { Handle, Position, useViewportStore, type NodeProps } from "@xyflow/react";
 import type { NodeResult, Status } from "@/core/costEngine";
-import { formatCardCost, formatPercent } from "@/core/format";
+import { formatCount, formatPercent, formatUSD } from "@/core/format";
 import { NODE_KIND_META } from "@/shared/constants";
 import { cardSize } from "../cardZoom";
 import { Cost, useCost } from "../cost";
@@ -40,7 +40,7 @@ export function cardDescription(data: CardData, result: NodeResult | undefined) 
   const name = label === kind ? kind : `${label}, ${kind}`;
   if (!result?.service) return `${name}, no service yet`;
   const usage = result.percent === null ? "" : `, ${formatPercent(result.percent).replace("<", "less than ").replace("%", " percent")} full`;
-  const amount = formatCardCost(result.cost).slice(1);
+  const amount = result.cost < 10 && !Number.isInteger(result.cost) ? formatUSD(result.cost).slice(1) : formatCount(result.cost);
   return `${name}, ${result.status === "calm" ? "within limit" : statusLabels[result.status].toLowerCase()}${usage}, ${amount} ${amount === "1" ? "dollar" : "dollars"} a month`;
 }
 

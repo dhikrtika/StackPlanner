@@ -7,7 +7,7 @@ import { KIND_ICONS } from "./icons";
 import { useAddNode } from "./useAddNode";
 
 export function Palette({ bannerBottom }: { bannerBottom: number }) {
-  const addVisibleNode = useAddNode(bannerBottom);
+  const addNode = useAddNode(bannerBottom);
 
   const onDragStart = (event: DragEvent, kind: NodeKind) => {
     event.dataTransfer.setData(DRAG_MIME, kind);
@@ -28,7 +28,7 @@ export function Palette({ bannerBottom }: { bannerBottom: number }) {
                 type="button"
                 draggable
                 onDragStart={(e) => onDragStart(e, kind)}
-                onClick={() => addVisibleNode(kind)}
+                onClick={() => addNode(kind)}
                 aria-label={`Add ${meta.label}`}
                 className="flex h-11 w-full cursor-grab items-center gap-2 rounded border border-control bg-surface px-4 text-left hover:border-ink active:cursor-grabbing"
               >
