@@ -169,6 +169,7 @@ it("keeps fractional saves and rejects decimals that would silently round", () =
 
 it("shortens percentages starting at ten thousand", () => {
   expect(formatPercent(9999)).toBe("9999%");
+  expect(formatPercent(9999.6)).toBe("10k%");
   expect(formatPercent(10000)).toBe("10k%");
   expect(formatPercent(72_337_962)).toBe("72M%");
 });
@@ -185,4 +186,27 @@ it.each([
   ["%", 83.341, 83.34, "83.341%", "83.34%"],
 ] as const)("shows the verdict for %s %s against %s", (unit, value, limit, result, target) => {
   expect(formatComparison(unit, value, limit, value <= limit)).toMatchObject({ result, target });
+});
+
+it("shortens thousands of dollars with the same small k as everywhere else", () => {
+  expect(formatComparison("$", 950_100.55, null).result).toBe("$950k");
+});
+
+it("never shows a result and target that contradict the verdict", () => {
+  const scale = { k: 1e3, M: 1e6, B: 1e9, T: 1e12 };
+  const read = (text: string) => {
+    const [, number, suffix] = /^[$]?([\d,.]+)([kMBT]?)%?$/.exec(text)!;
+    return Number(Number(number.replaceAll(",", "") + "e" + Math.log10(scale[suffix as "k"] ?? 1)));
+  };
+  const limits = { "%": [1, 69.5, 83.75, 99.9, 100, 83.3333333, 1000], "$": [0, 0.01, 310.5, 999.99, 12_345.67, 100_000, 999_999.99, 10_500_000, 10_550_001, 123_456_789.12] };
+  for (const unit of ["%", "$"] as const) for (const limit of limits[unit]) {
+    for (const change of [0, 1e-9, 1e-6, 1e-4, 0.003, 0.01, 0.4]) for (const sign of [-1, 1]) {
+      const value = limit * (1 + sign * change);
+      const { result, target } = formatComparison(unit, value, limit, value <= limit);
+      if (result === "<1%") { expect(value).toBeLessThan(1); continue; }
+      const text = `${result} against ${target} for ${value} and ${limit}`;
+      expect(read(result) <= read(target), text).toBe(value <= limit);
+      expect(read(result) <= limit, text).toBe(value <= limit);
+    }
+  }
 });

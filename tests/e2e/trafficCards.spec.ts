@@ -554,14 +554,74 @@ for (const [capacity, average, peak, reason] of [
   });
 }
 
-test("a paid service in a circle has no result and fixed costs still count", async ({ page }) => {
-  await open(page, { ...budget, nodes: budget.nodes.map(n => n.id === "sql"
-    ? { ...n, price: undefined, service: "supabase", plan: "paid" } : n),
+test("a paid service in a circle has no result and the fixed prices add up to the total", async ({ page }) => {
+  await open(page, { ...budget, nodes: budget.nodes.map(n => n.id === "cache"
+    ? { ...n, price: undefined, capacity: undefined, service: "upstash-redis", plan: "paid" } : n),
     edges: [...budget.edges, { id: "loop", source: "cache", target: "server1" }] });
   const breakdown = page.getByLabel("Where the total comes from");
-  await expect(breakdown.getByText("No result").locator("..")).toHaveText("Server 1 · Cache · Supabase · Queue · WorkerNo result");
-  await expect(breakdown).not.toContainText("Supabase (free)");
-  await expect(page.getByTestId("summary-total")).toHaveText("$401.00");
+  await expect(breakdown.getByText("No result").locator("..")).toHaveText("Upstash RedisNo result");
+  await expect(breakdown).not.toContainText("(free)");
+  await expect(page.getByTestId("summary-total")).toHaveText("$446.00");
+  await expect(breakdown.getByText("$446.00")).toHaveCount(2);
+});
+
+for (const [width, height] of [[1440, 108], [1024, 184]]) {
+  test(`the bar stays ${height} high at ${width} wide, also with errors`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, budget);
+    const bar = page.getByLabel("Simulation", { exact: true });
+    const size = () => bar.evaluate(el => [el.getBoundingClientRect().height, el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]);
+    expect(await size()).toEqual([height, 0, 0]);
+    for (const name of ["Daily users", "Monthly cost, max"]) {
+      const field = bar.getByRole("textbox", { name });
+      await field.fill("1.00000000000000001x");
+      await field.blur();
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      expect.soft(await size()).toEqual([height, 0, 0]);
+    }
+    const slider = (await bar.locator("svg circle").first().boundingBox())!;
+    const alert = (await bar.getByRole("alert").first().boundingBox())!;
+    expect(alert.y).toBeGreaterThanOrEqual(slider.y + slider.height);
+  });
+}
+
+test("a refused decimal explains that whole numbers are needed", async ({ page }) => {
+  await open(page, budget);
+  const users = page.getByRole("textbox", { name: "Daily users" });
+  for (const text of ["1.5", "10000000.0000000001"]) {
+    await users.fill(text);
+    await users.blur();
+    await expect(users).toHaveAccessibleDescription(/^Daily users: whole numbers from 0 to/);
+  }
+});
+
+test("a price with cents and thousands of units fits, with the exact amount in its title", async ({ page }) => {
+  for (const [price, units, text, exact] of [
+    [99.99, 9999, "$999,800 · 10k units", "$999,800.01 · 9,999 units"],
+    [12.34, 99, "$1,221.66 · 99 units", "$1,221.66 · 99 units"],
+  ] as const) {
+    await open(page, { ...budget, nodes: [{ ...budget.nodes[0], price, units }], edges: [] });
+    const row = page.getByTestId("node-cost");
+    await expect.soft(row).toHaveText(text);
+    await expect(row).toHaveAttribute("title", exact);
+    expect.soft(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
+test("a percentage too long for the card stops before the gauge", async ({ page }) => {
+  await open(page, { ...budget, nodes: [{ ...budget.nodes[0], capacity: 1e-9 }], edges: [] });
+  const row = status(page, "frontend");
+  await expect(row).toHaveCSS("overflow-x", "hidden");
+  const box = (await row.boundingBox())!;
+  const gauge = (await node(page, "frontend").getByTestId("gauge").boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(gauge.x);
+});
+
+test("a worker with the same shown average and peak gets no extra sentence", async ({ page }) => {
+  await open(page, { ...budget, workload: { ...budget.workload, peakFactor: 1.001 } });
+  await node(page, "worker").click();
+  await expect(page.getByTestId("node-summary")).toBeVisible();
+  await expect(page.getByTestId("inspector")).not.toContainText("on average");
 });
 
 test("a rounded breaking point is marked as approximate", async ({ page }) => {
