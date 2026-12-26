@@ -263,3 +263,21 @@ test("maximum traffic fits the compact bar", async ({ page }) => {
   await expect(bar).not.toContainText(/Infinity|NaN/);
   expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test("the slider has a visible track, fill and handle in forced colors", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await open(page, nineParts);
+  const slider = page.getByRole("slider");
+  const track = slider.locator("..");
+  const colors = await track.locator(":scope > div").evaluateAll(parts => parts.map(el => getComputedStyle(el).backgroundColor));
+  expect(colors).toHaveLength(2);
+  expect(colors[0]).not.toBe(colors[1]);
+  const handle = track.locator("circle");
+  await expect(handle).toBeVisible();
+  expect(await handle.evaluate(el => getComputedStyle(el).stroke !== getComputedStyle(el).fill)).toBe(true);
+  const field = page.getByRole("textbox", { name: "Daily users" });
+  await field.click({ position: { x: 55, y: 34 } });
+  await expect(field).toBeFocused();
+  await slider.press("ArrowLeft");
+  await expect(field).toHaveValue("990,000");
+});

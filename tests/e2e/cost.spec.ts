@@ -173,8 +173,8 @@ test("labels, counts and the bottleneck sentence stay readable", async ({ page }
   const fitsInput = await dauInput(page).evaluate((el) => el.scrollWidth <= el.clientWidth);
   expect(fitsInput, "1,000,000 fits in the DAU box").toBe(true);
   const input = (await dauInput(page).boundingBox())!;
-  const pencil = (await dauInput(page).locator("xpath=following-sibling::*[1]").boundingBox())!;
-  expect(input.x + input.width).toBeLessThanOrEqual(pencil.x);
+  const requests = (await page.getByLabel("Requests each").boundingBox())!;
+  expect(input.x + input.width + 12).toBe(requests.x);
 
   // The free-tier line in "Where this number comes from" stays on one line, even at 1M DAU.
   for (const id of ["web", "api", "db", "cache"]) {
@@ -431,4 +431,24 @@ test("the AI controls, routed formulas and source fit at 1100 × 800", async ({ 
   await panel.getByRole("button", { name: "Close" }).click();
   await panel.getByRole("button", { name: /Postgres/ }).click();
   await expect(panel).toContainText("144,000 requests/day × 30 days × 0.0002 MB = 864 MB");
+});
+
+test("each AI limit preserves the draft and the last valid settings", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Add LLM" }).click();
+  await card(page, "llm").click();
+  const panel = page.getByTestId("inspector");
+  for (const [name, limit] of [["AI calls per user", "10,000"], ["Tokens in", "2,000,000"], ["Tokens out", "2,000,000"]]) {
+    const field = panel.getByLabel(name);
+    await field.fill("5M");
+    await field.blur();
+    await expect(field).toHaveValue("5M");
+    await expect(field).toHaveAccessibleDescription(name + ": 0 to " + limit + ".");
+    await expect(panel.getByRole("alert")).toHaveText(name + ": 0 to " + limit + ".");
+    expect(await textOutside(panel)).toEqual([]);
+    await field.fill(limit);
+    await field.press("Enter");
+    await expect(field).toHaveValue(limit);
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }
 });
