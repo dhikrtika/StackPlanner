@@ -55,7 +55,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
           <FlameIcon size={14} className="mt-0.5 shrink-0 text-ink" />
           <span>
             {b.service.name} {b.plan === "free" ? b.service.freePlan : b.service.paidPlan.name} runs out of {b.limitingMeter.runsOutOf}{" "}
-            first, at about {formatCount(roundAbout(b.breakingDau))} DAU.
+            first, {b.breakingDau < 1 ? "below 1 daily user" : `at about ${formatCount(roundAbout(b.breakingDau))} DAU`}.
           </span>
         </p>
       ) : (
@@ -63,7 +63,7 @@ export function ProjectSummary({ nodes, cost, workload }: { nodes: FlowNode[]; c
           <CheckIcon size={14} className="shrink-0 text-muted" />
           {configured.some((n) => n.percent !== null)
             ? cost.firstToBreak?.breakingDau
-              ? `Every service is inside its limits. First to break: ~${formatDauShort(cost.firstToBreak.breakingDau)} DAU.`
+              ? `Every service is inside its limits. First to break: ${cost.firstToBreak.breakingDau < 1 ? "below 1 daily user" : `~${formatDauShort(cost.firstToBreak.breakingDau)} DAU`}.`
               : "Every service is inside its limits."
             : "No free-tier limits to watch."}
         </p>

@@ -8,9 +8,9 @@ import { breakingPoint, planLine, useCost } from "../cost";
 import { statusLabels } from "./parts";
 
 function usage(result: NodeResult | undefined) {
-  if (!result?.service) return "No service chosen.";
-  if (result.percent === null) return result.service.freePlan === undefined ? "No limit. No free tier, pay per token." : "No limit.";
-  return `${statusLabels[result.status]}. ${formatPercent(result.percent)} of its limit.`;
+  if (!result?.service) return "Usage and price are not known yet";
+  if (result.percent === null) return result.service.kind === "llm" ? "No limit, you pay per token" : "No limit";
+  return `${statusLabels[result.status]}: ${formatPercent(result.percent)} of ${result.limitingMeter?.runsOutOf}`;
 }
 
 export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: string }) {
@@ -20,8 +20,6 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
   const cost = useCost();
   const result = cost.nodes.find(n => n.nodeId === anchor.dataset.id);
   const first = result === cost.firstToBreak;
-  const meter = result?.limitingMeter?.runsOutOf;
-  const resource = meter && meter[0].toUpperCase() + meter.slice(1);
   useLayoutEffect(() => {
     const tip = ref.current!;
     const canvas = anchor.closest(".react-flow")!;
@@ -30,13 +28,14 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
     anchor.setAttribute("aria-describedby", [previous, id].filter(Boolean).join(" "));
 
     function place() {
-      setName(label.scrollHeight > label.clientHeight ? label.innerText : "");
+      // Glyphs can extend slightly past the line box. A clipped name hides a whole line.
+      const line = parseFloat(getComputedStyle(label).lineHeight);
+      setName(label.scrollHeight - label.clientHeight > line / 2 ? label.innerText : "");
       const box = anchor.getBoundingClientRect();
       const { width, height } = tip.getBoundingClientRect();
       const area = canvas.getBoundingClientRect();
-      const x = width <= area.width ? area : { left: 0, right: innerWidth };
-      const y = height <= area.height && box.top < area.bottom && box.bottom > area.top
-        ? area : { top: 0, bottom: innerHeight };
+      const x = width + 16 <= area.width ? { left: area.left + 8, right: area.right - 8 } : { left: 0, right: innerWidth };
+      const y = height + 16 <= area.height ? { top: area.top + 8, bottom: area.bottom - 8 } : { top: 0, bottom: innerHeight };
       const center = box.left + (box.width - width) / 2;
       const top = box.bottom + 8 + height <= y.bottom ? box.bottom + 8 : box.top - 6 - height;
       tip.style.left = Math.max(x.left, Math.min(x.right - width, center)) + "px";
@@ -62,13 +61,10 @@ export function CardTooltip({ anchor, kind }: { anchor: HTMLElement; kind: strin
     <div ref={ref} id={id} role="tooltip"
       className="pointer-events-none fixed z-50 max-h-dvh w-max max-w-[min(20rem,100vw)] overflow-hidden rounded bg-ink px-2 py-1 text-xs font-medium wrap-anywhere text-surface">
       {name && <div>{name}</div>}
-      <div>{kind} · {usage(result)}</div>
-      {result?.service && <div>{planLine(result, false, ", ")}{first && ` · ${resource}`}</div>}
-      {resource && result && result.breakingDau !== null && (
-        <div>
-          {first ? "Breaks first," : `${resource} runs out`}{" "}
-          {breakingPoint(result.breakingDau)}.
-        </div>
+      <div>{kind} · {result?.service ? planLine(result, false, ", ") : "No service yet"}</div>
+      <div>{usage(result)}</div>
+      {result && result.breakingDau !== null && (
+        <div>{first ? "Runs out first," : "Runs out"} {breakingPoint(result.breakingDau)}</div>
       )}
     </div>,
     document.body,

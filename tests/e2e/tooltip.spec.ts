@@ -70,12 +70,12 @@ for (const view of ["builder", "shared"]) {
       await page.mouse.move(bounds.x + 20, bounds.y + 20);
       await expect(tip).toContainText(name);
       await expect(tip.locator("b")).toHaveCount(0);
-      await expect(tip).toContainText("Over limit. 120% of its limit.");
+      await expect(tip).toContainText("Over limit: 120% of database space");
       await expect(tip).toContainText("Supabase, Free");
       await expect.soft(tip).toContainText("SQL");
-      await expect.soft(tip).toContainText("Database space");
+      await expect.soft(tip).toContainText("database space");
       expect.soft((await tip.innerText()).match(/4,200/g)).toHaveLength(1);
-      await expect(tip).toContainText("Breaks first, at about 4,200 daily users.");
+      await expect(tip.locator("div")).toHaveText([name, "SQL · Supabase, Free", "Over limit: 120% of database space", "Runs out first, at about 4,200 daily users"]);
       await expect(tip).toHaveCSS("pointer-events", "none");
       await expect(tip).toHaveCSS("font-weight", "500");
       await expect(tip).toHaveCSS("line-height", "16px");
@@ -97,24 +97,32 @@ for (const view of ["builder", "shared"]) {
       await page.keyboard.press("Tab");
       await expect(nodes.last()).toBeFocused();
       await expect(tip).toContainText("Supabase, Free");
-      await expect(tip).not.toContainText("Breaks first");
-      await expect(tip).toContainText("Database space runs out at about 4,200 daily users.");
+      await expect(tip).not.toContainText("Runs out first");
+      await expect(tip.locator("div")).toHaveText(["SQL · Supabase, Free", "Over limit: 120% of database space", "Runs out at about 4,200 daily users"]);
       await page.keyboard.press("Shift+Tab");
       await expect(tip).toContainText(name);
-      for (const [x, y] of [[1, 1], [1099, 799]]) {
-        await first.evaluate((el, [x, y, zoom]) => {
+      const canvas = (await page.locator(".react-flow").boundingBox())!;
+      for (const [x, y] of [[1, 1], [1099, 799], [canvas.x, canvas.y], [canvas.x + canvas.width, canvas.y + canvas.height]]) {
+        await first.evaluate((el, [x, y, zoom, left, top]) => {
           const box = el.getBoundingClientRect();
-          el.style.translate = `${(x - (x === 1 ? box.left : box.right)) / (zoom)}px ${(y - (y === 1 ? box.top : box.bottom)) / (zoom)}px`;
-        }, [x, y, zoom]);
+          el.style.translate = `${(x - (x === 1 || x === left ? box.left : box.right)) / (zoom)}px ${(y - (y === 1 || y === top ? box.top : box.bottom)) / (zoom)}px`;
+        }, [x, y, zoom, canvas.x, canvas.y]);
         await expect.poll(() => tip.evaluate(el => {
           const b = el.getBoundingClientRect();
           return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && el.scrollWidth <= el.clientWidth;
         })).toBe(true);
         const card = (await first.boundingBox())!;
         await expect.poll(async () => {
+          const b = (await tip.boundingBox())!;
+          return Math.min(b.x - canvas.x, b.y - canvas.y, canvas.x + canvas.width - b.x - b.width, canvas.y + canvas.height - b.y - b.height);
+        }).toBeGreaterThanOrEqual(8);
+        await expect.poll(async () => {
           const box = (await tip.boundingBox())!;
-          return y === 1 ? box.y - card.y - card.height : card.y - box.y - box.height;
-        }).toBeCloseTo(y === 1 ? 8 : 6, 0);
+          const expected = y === 1 || y === canvas.y
+            ? Math.max(canvas.y + 8, card.y + card.height + 8)
+            : Math.min(canvas.y + canvas.height - box.height - 8, card.y - box.height - 6);
+          return box.y - expected;
+        }).toBeCloseTo(0, 0);
         await first.evaluate(el => el.style.removeProperty("translate"));
       }
       await page.keyboard.press("Escape");
@@ -226,9 +234,18 @@ test.describe("shared touch", () => {
     const tip = page.getByRole("tooltip");
     await expect(tip).toBeVisible();
     await expect(tip).toContainText("SQL");
-    await expect(tip).toContainText("Database space runs out at about 4,200 daily users.");
+    await expect(tip).toContainText("Runs out at about 4,200 daily users");
     if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/touch.png" });
     await page.locator(".react-flow__pane").tap({ position: { x: 10, y: 10 } });
+    await expect(tip).toBeHidden();
+  });
+
+  test("a header tap also closes details", async ({ page }) => {
+    await shared(page);
+    const tip = page.getByRole("tooltip");
+    await page.getByTestId("canvas-card").last().tap();
+    await expect(tip).toBeVisible();
+    await page.locator("header").tap();
     await expect(tip).toBeHidden();
   });
 });
@@ -239,8 +256,14 @@ for (const [requestsPerUser, count] of [[100000, "below 1 daily user"], [80000, 
     await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, workload });
     await page.goto("/app");
     await page.getByTestId("canvas-card").first().hover();
-    await expect.soft(page.getByRole("tooltip")).toContainText(count + ".");
+    const point = requestsPerUser === 100000 ? count : "at " + count;
+    await expect.soft(page.getByRole("tooltip").locator("div").last()).toHaveText("Runs out first, " + point);
     await expect(page.getByTestId("bottleneck-banner")).toContainText(count + ".");
+    if (requestsPerUser === 100000) {
+      await expect.soft(page.getByTestId("inspector")).toContainText("below 1 daily user");
+      await page.getByTestId("canvas-card").first().click();
+      await expect.soft(page.getByTestId("node-summary")).toContainText("below 1 daily user");
+    }
     if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/" + requestsPerUser + ".png" });
   });
 }
@@ -259,7 +282,7 @@ test("details stay above the users bar and inside the canvas", async ({ page }) 
   await expect.poll(async () => {
     const box = (await page.getByRole("tooltip").boundingBox())!;
     const card = (await node.boundingBox())!;
-    return box.x >= canvas.x && Math.abs(card.y - box.y - box.height - 6) < 1;
+    return box.x >= canvas.x + 8 && Math.abs(card.y - box.y - box.height - 6) < 1;
   }).toBe(true);
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/edge.png" });
 });
@@ -275,12 +298,15 @@ test("forced colors keep the gauge level and limit visible", async ({ page }) =>
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/contrast.png" });
 });
 
-test("token services explain the lack of a free tier", async ({ page }) => {
+test("token services explain usage and speak the rounded card price", async ({ page }) => {
   const node = { ...project.nodes[0], kind: "llm", service: "gemini-flash" };
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...project, nodes: [node] });
   await page.goto("/app");
   await page.getByTestId("canvas-card").hover();
-  await expect(page.getByRole("tooltip")).toContainText("No free tier, pay per token");
+  await expect(page.getByTestId("node-cost")).toHaveText("$1,553");
+  await expect(page.locator(".react-flow__node")).toHaveAccessibleName(`${name}, LLM, no limit, 1,553 dollars a month`);
+  await expect(page.getByTestId("total-cost")).toHaveText("$1,552.50");
+  await expect(page.getByRole("tooltip").locator("div")).toHaveText([name, "LLM · Gemini 3.8 Flash, Paid", "No limit, you pay per token"]);
   if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/token.png" });
 });
 
@@ -315,3 +341,33 @@ test("shared handles cannot start a connection by dragging", async ({ page }) =>
   await page.mouse.up();
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
 });
+
+for (const view of ["builder", "shared"]) {
+  test(`${view} explains the gauge only when there is room and a card`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 850 });
+    const hint = page.getByText("The bar on each card shows how full it is. The line across it is the limit.", { exact: true });
+    if (view === "shared") await shared(page);
+    else {
+      await page.goto("/app");
+      await expect(hint).toBeHidden();
+      await page.getByRole("button", { name: "Add Database" }).click();
+    }
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveCSS("pointer-events", "none");
+    await expect(hint).toHaveCSS("color", "rgb(78, 90, 84)");
+    await expect(hint).toHaveCSS("font-size", "12px");
+    await expect(hint).toHaveCSS("font-weight", "400");
+    const area = (await page.locator(".react-flow").boundingBox())!;
+    const box = (await hint.boundingBox())!;
+    const controls = (await page.locator(".react-flow__controls").boundingBox())!;
+    const link = (await page.locator(".react-flow__attribution").boundingBox())!;
+    expect(box.height).toBe(16);
+    expect(area.x + area.width - box.x - box.width).toBeCloseTo(24);
+    expect(box.x).toBeGreaterThan(controls.x + controls.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(link.y);
+    expect(Math.abs(box.y + 8 - controls.y - controls.height / 2)).toBeLessThanOrEqual(3);
+    if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/" + view + "-hint.png" });
+    await page.setViewportSize({ width: 440, height: 850 });
+    await expect(hint).toBeHidden();
+  });
+}

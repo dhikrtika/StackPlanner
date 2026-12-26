@@ -217,7 +217,9 @@ export function NodeDetails({ node, result }: { node: FlowNode; result: NodeResu
           <div className="flex flex-col gap-1">
             <SummaryLine result={result} />
             {result.breakingDau !== null && (
-              <span className="tabular-nums text-xs text-muted">Breaks at ~{formatCount(roundAbout(result.breakingDau))} DAU</span>
+              <span className="tabular-nums text-xs text-muted">
+                {result.breakingDau < 1 ? "Breaks below 1 daily user" : `Breaks at ~${formatCount(roundAbout(result.breakingDau))} DAU`}
+              </span>
             )}
           </div>
           <div className="text-right">

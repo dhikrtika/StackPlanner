@@ -23,6 +23,9 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
     await card.hover();
     const copy = state === "warn" ? "Near limit" : state === "over" ? "Over limit" : "OK";
     await expect(page.getByRole("tooltip")).toContainText(shown === null ? "No limit, you pay per token" : `${copy}: ${shown}% of server capacity`);
+    if (process.env.CARD_SHOTS && [1, 83, 143].includes(usage ?? -1)) {
+      await page.screenshot({ path: `${process.env.CARD_SHOTS}/${state}.png` });
+    }
     const box = (await card.boundingBox())!;
     expect([box.width, box.height]).toEqual([188, 77]);
     const icon = (await card.locator("[data-icon]").boundingBox())!;
@@ -89,7 +92,7 @@ test("saved kinds have distinct drawings and long names stay within two lines", 
     if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/empty-service.png" });
     await card.hover();
     const tip = page.getByRole("tooltip");
-    await expect(tip).toContainText("Usage and price are not known yet");
+    await expect(tip.locator("div")).toHaveText([nodes[i].label, (i ? "CDN" : "Frontend") + " · No service yet", "Usage and price are not known yet"]);
     await expect(tip).toContainText(nodes[i].label);
     expect(await tip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(card.locator('[data-testid="node-cost"], [data-testid="gauge"], button')).toHaveCount(0);

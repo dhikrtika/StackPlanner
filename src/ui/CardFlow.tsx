@@ -4,7 +4,7 @@ import {
   ControlButton, Controls, ReactFlow, SmoothStepEdge, useInternalNode, useReactFlow, useViewportStore,
   type BuiltInEdge, type EdgeProps, type ReactFlowProps,
 } from "@xyflow/react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { cardSize, fitCards, minimumZoom } from "./cardZoom";
 import type { FlowNode } from "./flowMapping";
 import { FitIcon } from "./icons";
@@ -34,6 +34,25 @@ function CardEdge(props: EdgeProps) {
 
 const edgeTypes = { smoothstep: CardEdge };
 
+function GaugeHint() {
+  const measure = useCallback((hint: HTMLParagraphElement | null) => {
+    if (!hint) return;
+    const canvas = hint.closest(".react-flow")!;
+    const controls = canvas.querySelector(".react-flow__controls")!;
+    const observer = new ResizeObserver(() => {
+      const fits = hint.getBoundingClientRect().left >= controls.getBoundingClientRect().right + 8;
+      hint.style.visibility = fits ? "visible" : "hidden";
+    });
+    for (const el of [canvas, controls, hint]) observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <p ref={measure} className="pointer-events-none invisible absolute right-6 bottom-[21px] z-5 w-max whitespace-nowrap text-xs text-muted">
+      The bar on each card shows how full it is. The line across it is the limit.
+    </p>
+  );
+}
+
 type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[]; bannerBottom?: number };
 
 export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) {
@@ -56,9 +75,19 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
         setFocus(null);
       }
     }
+    function outside(event: PointerEvent) {
+      if (event.pointerType === "touch" && event.target instanceof Element && !event.target.closest(".react-flow__node")) {
+        setHover(null);
+        setFocus(null);
+      }
+    }
     document.addEventListener("keydown", dismiss, true);
-    return () => document.removeEventListener("keydown", dismiss, true);
-  }, [anchor]);
+    if (props.elementsSelectable === false) document.addEventListener("pointerdown", outside, true);
+    return () => {
+      document.removeEventListener("keydown", dismiss, true);
+      document.removeEventListener("pointerdown", outside, true);
+    };
+  }, [anchor, props.elementsSelectable]);
 
   const [settled, setSettled] = useState(nodes);
   if (nodes !== settled && !nodes.some(n => n.dragging)) setSettled(nodes);
@@ -118,6 +147,7 @@ export function CardFlow({ nodes, fitView, bannerBottom = 0, ...props }: Props) 
           <FitIcon />
         </ControlButton>
       </Controls>
+      {nodes.length > 0 && <GaugeHint />}
     </ReactFlow>
   );
 }
