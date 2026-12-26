@@ -94,6 +94,29 @@ it("centers Fit between the strip and the bottom row with twelve pixel side marg
     .toEqual({ x: -8, y: 90, zoom: 1 });
 });
 
+it.each([
+  [[origin], 184, 640],
+  [[origin], 640, 68],
+  [[origin, { x: 0, y: 166 }], 184, 640],
+  [[origin, { x: 350, y: 0 }], 640, 68],
+] as const)("fits small cards and dots for %j in %i × %i free pixels", (points, width, height) => {
+  const banner = 40;
+  const { x, y, zoom } = fitCards([...points], width, height + 48 + banner, 0.56, banner)!;
+  expect(cardSize(zoom)).toMatchObject({ width: 156, height: 64 });
+  for (const point of points) {
+    expect(x + point.x * zoom - 3.5).toBeGreaterThanOrEqual(0);
+    expect(x + point.x * zoom + 156 + 3.5).toBeLessThanOrEqual(width);
+    expect(y + point.y * zoom).toBeGreaterThanOrEqual(banner);
+    expect(y + point.y * zoom + 64).toBeLessThanOrEqual(banner + height);
+  }
+});
+
+it("uses the zoom floor when even a small card cannot fit and keeps normal cards when there is room", () => {
+  expect(fitCards([origin], 150, 640, 0.56)?.zoom).toBe(0.56);
+  expect(fitCards([origin], 640, 111, 0.6)?.zoom).toBe(0.6);
+  expect(fitCards([origin], 212, 125, 0.56)).toEqual({ x: 12, y: 0, zoom: 1 });
+});
+
 it.each([0, 40])("starts an oversized layout at the top below %i pixels", banner => {
   expect(fitCards([origin, { x: 0, y: 1000 }], 500, 400, 0.56, banner))
     .toEqual({ x: 172, y: banner, zoom: 0.56 });

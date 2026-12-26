@@ -1,17 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { resolve } from "node:path";
+import type { Project } from "@/shared/types";
 import { defaults } from "../canvases";
 
 const name = "<b>😀" + "W".repeat(55);
-const project = {
+const project: Project = {
   ...defaults, workload: { ...defaults.workload, dau: 5000 }, edges: [],
-  nodes: [name, "Backup"].map((label, i) => ({
+  nodes: [name, "Backup"].map((label, i): Project["nodes"][number] => ({
     id: String(i), label, x: 70 + i * 350, y: 150, kind: "sql", service: "supabase", plan: "free",
   })),
 };
 
 // Mount the real client component with a local project and stub only Next navigation.
-async function shared(page: Page) {
+async function shared(page: Page, fixture = project) {
   const { build } = await import("vite");
   const result = await build({
     configFile: false, logLevel: "error",
@@ -29,7 +30,7 @@ async function shared(page: Page) {
           import { createRoot } from "react-dom/client";
           import { createElement } from "react";
           import { SharedView } from "@/ui/SharedView";
-          createRoot(document.body).render(createElement(SharedView, {project: ${JSON.stringify(project)}}));
+          createRoot(document.body).render(createElement(SharedView, {project: ${JSON.stringify(fixture)}}));
         `;
       },
     }],
@@ -166,6 +167,11 @@ test("Escape dismisses the focused tooltip before React Flow handles Escape", as
   await expect(node).not.toHaveClass(/selected/);
   await expect(service).toBeHidden();
   await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(node).toBeFocused();
+  await expect(node).not.toHaveClass(/selected/);
+  await expect(service).toBeHidden();
+  await page.keyboard.press("Enter");
   await expect(node).toHaveClass(/selected/);
   await expect(service).toBeVisible();
   await node.blur();
@@ -176,6 +182,9 @@ test("Escape dismisses the focused tooltip before React Flow handles Escape", as
   await expect(node).toBeFocused();
   await expect(node).toHaveClass(/selected/);
   await expect(service).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(node).not.toHaveClass(/selected/);
+  await expect(service).toBeHidden();
 });
 
 test("hovering a card leaves Escape available to number fields and the service menu", async ({ page }) => {
@@ -330,6 +339,45 @@ test("open details follow viewport movement and user changes, then release the d
   expect(await node.getAttribute("aria-describedby")).toBe(previous);
 });
 
+test("shared dots stay transparent on hover and keyboard focus", async ({ page }) => {
+  await shared(page);
+  const node = page.locator(".react-flow__node").last();
+  await node.hover();
+  await node.focus();
+  await expect(node).toBeFocused();
+  for (const dot of await node.locator(".react-flow__handle").all()) {
+    await expect(dot).toHaveCSS("opacity", "0");
+    await expect(dot).toHaveCSS("width", "7px");
+  }
+});
+
+for (const view of ["builder", "shared"]) {
+  test(`${view} edges give keyboard instructions only when editable`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const connected: Project = {
+      ...project,
+      nodes: project.nodes.map((n, i) => ({ ...n, label: i ? "Backup" : "Primary" })),
+      edges: [{ id: "link", source: "0", target: "1" }],
+    };
+    if (view === "shared") await shared(page, connected);
+    else {
+      await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), connected);
+      await page.goto("/app");
+    }
+    const edge = page.locator(".react-flow__edge");
+    await expect(edge).toHaveCount(1);
+    const instructions = /select an edge.*delete/i;
+    if (view === "shared") {
+      await expect(edge).not.toHaveAccessibleDescription(instructions);
+      await expect(edge).not.toHaveAttribute("tabindex", "0");
+      if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/shared.png" });
+    } else {
+      await expect(edge).toHaveAccessibleDescription(instructions);
+      await expect(edge).toHaveAttribute("tabindex", "0");
+    }
+  });
+}
+
 test("shared handles cannot start a connection by dragging", async ({ page }) => {
   await shared(page);
   const from = (await page.locator(".react-flow__handle.source").first().boundingBox())!;
@@ -343,7 +391,7 @@ test("shared handles cannot start a connection by dragging", async ({ page }) =>
 });
 
 for (const view of ["builder", "shared"]) {
-  test(`${view} explains the gauge only when there is room and a card`, async ({ page }) => {
+  test(`${view} explains the gauge only when there is room and a bar`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 850 });
     const hint = page.getByText("The bar on each card shows how full it is. The line across it is the limit.", { exact: true });
     if (view === "shared") await shared(page);
@@ -351,8 +399,13 @@ for (const view of ["builder", "shared"]) {
       await page.goto("/app");
       await expect(hint).toBeHidden();
       await page.getByRole("button", { name: "Add Database" }).click();
+      await expect(page.getByTestId("canvas-card")).toBeVisible();
+      await expect(hint).toBeHidden();
+      await page.getByTestId("canvas-card").click();
+      await page.getByRole("combobox", { name: "Service" }).selectOption("supabase");
     }
     await expect(hint).toBeVisible();
+    await expect(hint).toHaveCSS("background-color", await page.locator(".react-flow").evaluate(el => getComputedStyle(el).backgroundColor));
     await expect(hint).toHaveCSS("pointer-events", "none");
     await expect(hint).toHaveCSS("color", "rgb(78, 90, 84)");
     await expect(hint).toHaveCSS("font-size", "12px");

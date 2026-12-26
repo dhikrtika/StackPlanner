@@ -201,6 +201,7 @@ test("Pages Free shows usage without a percentage", async ({ page }) => {
   await page.getByRole("combobox", { name: "Service" }).selectOption("cloudflare-pages");
   await expect(card).toHaveAttribute("data-status", "none");
   await expect(card.locator('[data-row="status"], [data-testid="gauge"]')).toHaveCount(0);
+  await expect(page.getByText("The bar on each card", { exact: false })).toBeHidden();
   await expect(card.getByTestId("node-cost")).toHaveText("$0");
   await expect(page.locator(".react-flow__node")).toHaveAccessibleName("Frontend, no limit, 0 dollars a month");
   await expect(page.getByTestId("inspector")).not.toContainText("0%");

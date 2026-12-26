@@ -197,6 +197,96 @@ test("zooming twenty cards has no task longer than 100ms", async ({ page }) => {
   expect(Math.max(0, ...durations.tasks)).toBeLessThanOrEqual(100);
 });
 
+test("fit keeps a single card and its dots inside a 184px canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 712, height: 780 });
+  await open(page, JSON.stringify(layout(1)));
+  await page.getByRole("button", { name: /fit view/i }).click();
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  expect(canvas.width).toBe(184);
+  await expect(cards(page)).toHaveCSS("width", "156px");
+  await expect(cards(page)).toHaveCSS("height", "64px");
+  await cards(page).hover();
+  for (const dot of await page.locator(".react-flow__handle").all()) {
+    await expect(dot).toHaveCSS("opacity", "1");
+    const box = (await dot.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(canvas.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+  }
+});
+
+test("arrow keys defer the zoom correction until the card loses focus", async ({ page }) => {
+  await open(page, JSON.stringify(layout(2, 2, 305)));
+  await zoom(page, 0.56);
+  const node = page.locator(".react-flow__node").last();
+  await node.focus();
+  await page.keyboard.press("Enter");
+  await expect(node).toHaveClass(/selected/);
+  const before = (await node.boundingBox())!;
+  await page.keyboard.press("ArrowLeft");
+  await expect(node).toBeFocused();
+  expect(await scale(page)).toBeCloseTo(0.56);
+  expect((await node.boundingBox())!.x - before.x).toBeCloseTo(-5 * 0.56, 1);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Escape");
+  await expect(node).toBeFocused();
+  expect(await scale(page)).toBeCloseTo(0.56);
+  await page.keyboard.press("Tab");
+  await expect(node).not.toBeFocused();
+  await expect.poll(() => scale(page)).toBeCloseTo(196 / 280, 4);
+  const first = (await cards(page).first().boundingBox())!;
+  const last = (await cards(page).last().boundingBox())!;
+  expect(last.x - first.x - first.width).toBeCloseTo(8, 1);
+});
+
+test("builder dots follow hover, keyboard focus, selection and drawing a line", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, JSON.stringify(layout(2)));
+  const first = page.locator(".react-flow__node").first();
+  const dots = page.locator(".react-flow__handle");
+  const opacity = () => dots.evaluateAll(els => els.map(el => Number(getComputedStyle(el).opacity)));
+  await expect.poll(opacity).toEqual([0, 0, 0, 0]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/rest.png" });
+  await first.hover();
+  await expect.poll(opacity).toEqual([1, 1, 0, 0]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/hover.png" });
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Tab");
+  await first.focus();
+  await expect.poll(opacity).toEqual([1, 1, 0, 0]);
+  await page.keyboard.press("Enter");
+  await first.blur();
+  await expect.poll(opacity).toEqual([1, 1, 0, 0]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: process.env.CARD_SHOTS + "/selected.png" });
+  await page.locator(".react-flow__pane").click({ position: { x: 10, y: 10 } });
+  await expect.poll(opacity).toEqual([0, 0, 0, 0]);
+  const from = (await dots.nth(1).boundingBox())!;
+  const to = (await dots.nth(2).boundingBox())!;
+  await page.mouse.move(from.x + 3, from.y + 3);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, from.y + 3, { steps: 4 });
+  await expect(page.locator(".react-flow__connection-path")).toBeVisible();
+  await expect.poll(opacity).toEqual([1, 1, 1, 1]);
+  await page.mouse.move(to.x + 3, to.y + 3, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  await expect.poll(opacity).toEqual([0, 0, 0, 0]);
+  await checkLine(page);
+});
+
+test.describe("builder touch", () => {
+  test.use({ hasTouch: true });
+  test("a tap selects a card and reveals its dots", async ({ page }) => {
+    await open(page, JSON.stringify(layout(1)));
+    const node = page.locator(".react-flow__node");
+    const dots = node.locator(".react-flow__handle");
+    await expect(dots.first()).toHaveCSS("opacity", "0");
+    await node.tap();
+    await expect(node).toHaveClass(/selected/);
+    await expect(dots.first()).toHaveCSS("opacity", "1");
+    await expect(dots.last()).toHaveCSS("opacity", "1");
+  });
+});
+
 test("the zoom floor changes on release and deletion, keeping the center fixed", async ({ page }) => {
   const project = layout(2);
   for (const node of project.nodes) node.y = 300;
