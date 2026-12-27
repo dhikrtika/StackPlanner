@@ -149,3 +149,17 @@ test("keyboard movement restores the path and group dragging redraws only affect
   expect((await card(1).boundingBox())!.y).toBeCloseTo(box.y + 30);
   expect(await changes.jsonValue()).toEqual([3, 0]);
 });
+
+test("keyboard moves and release close to a neighbor leave distant lanes alone", async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 940 });
+  await open(page, nineParts);
+  const line = page.locator('.react-flow__edge[data-id="server2-cache"] .react-flow__edge-path');
+  const before = await line.getAttribute("d");
+  const moved = page.locator('.react-flow__node[data-id="frontend"]');
+  await moved.focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowRight");
+  expect(await line.getAttribute("d")).toBe(before);
+  await moved.blur();
+  expect(await line.getAttribute("d")).toBe(before);
+});

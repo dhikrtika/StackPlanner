@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { cardSize } from "@/ui/cardZoom";
 import { createRouting, roundedPath, type LineGeometry } from "@/ui/edgeStyle";
-import { source } from "../canvases";
+import { nineParts, source, twentyParts } from "../canvases";
 import { randomLayouts } from "../routeLayouts";
 
 test("circular corners use eight screen pixels capped by both half segments", () => {
@@ -61,4 +61,47 @@ for (const [start, ...steps] of [[1, 0.9, 0.7, 0.65], [0.56, 0.64]]) {
     expect(hits).toBe(0);
     expect(changes).toEqual({ during: 0, released: 0, unrelated: 0, roundTrip: 0 });
   });
+}
+
+function intersects(line: LineGeometry, card: { x: number; y: number }, margin = 0) {
+  const { points, zoom } = line;
+  const { width, height } = cardSize(zoom);
+  return points.slice(1).some((p, i) => {
+    const q = points[i], d = margin - 1e-7;
+    return Math.max(p.x, q.x) > card.x - d && Math.min(p.x, q.x) < card.x + width / zoom + d &&
+      Math.max(p.y, q.y) > card.y - d && Math.min(p.y, q.y) < card.y + height / zoom + d;
+  });
+}
+
+for (const sample of [nineParts, twentyParts]) {
+  for (const zoom of [0.6, 0.8, 1]) {
+    test(`dragging across ${sample.nodes.length} parts at ${zoom} keeps unblocked lines still`, () => {
+      const nodes = sample.nodes.map(({ id, x, y }) => ({
+        id, type: "card" as const, position: { x, y }, data: { ...source, componentKind: source.kind },
+      }));
+      const moved = nodes[0], home = moved.position, end = nodes[nodes.length - 1].position;
+      const floor = zoom < 0.65 ? 0.56 : 0.65;
+      const base = createRouting()(nodes, sample.edges, floor);
+      const route = createRouting();
+      const draw = () => route(nodes, sample.edges, zoom);
+      const first = draw();
+      first.commit();
+      let jumps = 0, hits = 0;
+      for (let frame = 1; frame <= 61; frame++) {
+        const t = Math.min(frame, 60) / 60;
+        moved.position = { x: home.x + (end.x - home.x) * t, y: home.y + (end.y - home.y) * t };
+        const current = draw();
+        if (frame === 60) current.commit();
+        for (const { id, source, target } of sample.edges) {
+          const line = current.lines.get(id)!;
+          if (line.points.length < 2) throw Error("Missing " + id);
+          if (nodes.some(n => intersects(line, n.position))) hits++;
+          if (source === moved.id || target === moved.id ||
+            intersects(base.lines.get(id)!, moved.position, 8 / floor)) continue;
+          if (JSON.stringify(line.points) !== JSON.stringify(first.lines.get(id)!.points)) jumps++;
+        }
+      }
+      expect({ jumps, hits }).toEqual({ jumps: 0, hits: 0 });
+    });
+  }
 }
