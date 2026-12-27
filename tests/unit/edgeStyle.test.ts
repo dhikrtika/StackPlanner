@@ -134,3 +134,46 @@ test("older close columns connect at the current zoom even when their base cards
     }
   }
 });
+
+const cards = (positions: { id: string; x: number; y: number }[]) => positions.map(({ id, x, y }) => ({
+  id, type: "card" as const, position: { x, y }, data: { ...source, componentKind: source.kind },
+}));
+
+for (const stale of [false, true]) {
+  test("crossing 65% during a drag uses the latest resting cards and lines, stale=" + stale, () => {
+    const route = createRouting();
+    const { nodes, edges } = twentyParts;
+    if (stale) route(cards(nodes.slice(0, 8)), edges.slice(0, 5), 0.6).commit();
+    route(cards(nodes), edges, 0.95).commit();
+    const expected = createRouting();
+    expected(cards(nodes), edges, 0.6).commit();
+    const moved = cards(nodes);
+    moved[0].position = { x: 10, y: 10 };
+    route(moved, edges, 0.95);
+    for (let i = 1; i <= 30; i++) {
+      moved[0].position = { x: i * 4, y: i * 5 };
+      expect(route(moved, edges, 0.6).lines).toEqual(expected(moved, edges, 0.6).lines);
+    }
+  });
+}
+
+test("moving past an obstacle restores the resting path before release", () => {
+  const route = createRouting();
+  const nodes = cards([{ id: "a", x: 0, y: 0 }, { id: "b", x: 750, y: 0 }, { id: "c", x: 350, y: -200 }]);
+  const draw = () => route(nodes, [{ id: "line", source: "a", target: "b" }], 1);
+  const first = draw();
+  first.commit();
+  nodes[2].position.y = 0;
+  expect(draw().lines).not.toEqual(first.lines);
+  nodes[2].position.y = 200;
+  expect(draw().lines).toEqual(first.lines);
+});
+
+test("a port trapped inside overlapping cards still draws a last-resort path", () => {
+  const nodes = cards([0, 300, 150, 700].map((x, i) => ({ id: String(i), x, y: 0 })));
+  const { lines } = createRouting()(nodes, [{ id: "line", source: "0", target: "3" }], 1);
+  expect(lines.get("line")!.points).toEqual([
+    { x: 338, y: 38.5 }, { x: 358, y: 38.5 }, { x: 358, y: -20 },
+    { x: 680, y: -20 }, { x: 680, y: 38.5 }, { x: 700, y: 38.5 },
+  ]);
+});

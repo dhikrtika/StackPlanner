@@ -228,3 +228,12 @@ it("uses a straight offset only when another route leaves the card", () => {
   expect(run({ nodes, edges }).routes.get("b")!.points).toEqual([{ x: 188, y: 58.5 }, { x: 350, y: 58.5 }]);
   expect(run({ nodes: nodes.slice(0, 2), edges }).routes.get("b")!.points[0].y).toBe(38.5);
 });
+
+it("reserves the middle card's exit for its own line", () => {
+  const nodes = [{ id: "a", x: 0, y: 0 }, { id: "b", x: 350, y: 380 }, { id: "c", x: 0, y: 190 }];
+  const edges = [{ id: "across", source: "a", target: "b" }, { id: "own", source: "c", target: "b" }];
+  const { routes } = run({ nodes, edges }, 0.65);
+  const exit = (188 + 8) / 0.65;
+  expect(routes.get("across")!.points[1].x).toBeGreaterThan(exit);
+  expect(routes.get("own")!.points[1].x).toBeCloseTo(exit);
+});
