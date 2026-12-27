@@ -76,7 +76,7 @@ function dependsOnUse({ service, plan, meters }: NodeResult) {
 const planStatus = { calm: "ok", warn: "near", over: "over", none: "none" } as const;
 
 function measure(speed: Flow, bill: NodeResult, cost: number) {
-  const usePlan = bill.percent !== null && bill.percent > (speed.judgedPercent ?? -1);
+  const usePlan = bill.percent !== null && (speed.judgedPercent === null || exceeds(bill.percent, speed.judgedPercent));
   const basis = speed.backlog === null ? "peak" : "average";
   const planLimit = bill.limitingMeter && { kind: "plan", meter: bill.limitingMeter } as const;
   const speedLimit = speed.capacity === null ? null : { kind: "speed", basis, capacity: speed.capacity } as const;
@@ -86,6 +86,7 @@ function measure(speed: Flow, bill: NodeResult, cost: number) {
   const breakLimit = breaksAt === null ? null : planFirst ? planLimit : speedLimit;
   return {
     average: speed.average, peak: speed.peak, speed, limit, cost, plan: bill.plan, meters: bill.meters,
+    pricedAsPaid: bill.pricedAsPaid, creditUsed: bill.creditUsed,
     percent: usePlan ? bill.percent : speed.percent,
     judgedPercent: usePlan ? bill.percent : speed.judgedPercent,
     status: usePlan ? planStatus[bill.status] : speed.status,

@@ -3,21 +3,25 @@
 import { createContext, useContext, useMemo } from "react";
 import { CATALOG } from "@/core/catalog";
 import { findService, type Status } from "@/core/costEngine";
-import { formatAmount, formatCount } from "@/core/format";
+import { formatAmount, formatCount, formatShortCount } from "@/core/format";
 import { computeTrafficProject } from "@/core/trafficProject";
 import type { Project } from "@/shared/types";
 import { flowToProject, type FlowProject } from "./flowMapping";
 import { useCanvas } from "./storeContext";
 
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-
 export function rateLabel(rate: number) {
-  return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? compact.format(rate) : formatCount(rate)) + "/s";
+  return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? formatShortCount(rate) : formatCount(rate)) + "/s";
 }
 
 export function rateWords(rate: number) {
   if (rate > 0 && rate < 1) return "less than 1 request per second";
   return capacityWords(Math.round(rate));
+}
+
+export function peakComparison(peak: number, capacity: number) {
+  const digits = formatAmount(capacity).split(".")[1]?.length ?? 0;
+  const shown = peak > 0 && peak < 1 ? "<1" : peak.toLocaleString("en-US", { maximumFractionDigits: Math.min(digits, 17) });
+  return `${shown} of ${capacityWords(capacity)}`;
 }
 
 export function capacityWords(rate: number) {

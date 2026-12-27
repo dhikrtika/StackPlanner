@@ -1,13 +1,18 @@
 "use client";
 
 import type { CardTraffic } from "./traffic";
-import { chargesByUse, statusFor } from "@/core/costEngine";
+import { chargesByUse } from "@/core/costEngine";
 import { formatCardCost, formatCost, formatCount, formatUSD, roundAbout } from "@/core/format";
 
 /** A monthly cost. Very large ones are shortened, with the exact amount as a tooltip (also on read-only cards, which ignore the pointer). */
-export function Cost({ amount, card = false }: { amount: number; card?: boolean }) {
-  const shown = card ? formatCardCost(amount) : formatCost(amount);
-  return amount < 1_000_000 ? shown : <span title={formatUSD(amount)} className="pointer-events-auto">{shown}</span>;
+export function Cost({ amount, card = false, exact = false }: { amount: number; card?: boolean; exact?: boolean }) {
+  const shown = exact ? formatUSD(amount) : card ? formatCardCost(amount) : formatCost(amount);
+  if (shown === "<$0.01") return <SmallCost />;
+  return exact || amount < 1_000_000 ? shown : <span title={formatUSD(amount)} className="pointer-events-auto">{shown}</span>;
+}
+
+export function SmallCost() {
+  return <span role="img" aria-label="less than one cent">{"<$0.01"}</span>;
 }
 
 /** Where a service stands on its plan, for the top of the side panel. */
@@ -25,7 +30,7 @@ export function planLine(result: CardTraffic, overHint = false, separator = " ·
   const service = result.service;
   if (!service) return result.configured ? "Custom" : "No service yet";
   if (result.plan === "free") {
-    if (overHint && result.flow?.meters.some(m => statusFor(m.percent) === "over")) return `${service.name}${separator}needs ${service.paidPlan.name}`;
+    if (overHint && result.flow?.pricedAsPaid) return `${service.name}${separator}needs ${service.paidPlan.name}`;
     return `${service.name}${separator}${service.freePlan ?? "Free"}`;
   }
   return `${service.name}${separator}${service.paidPlan.name}`;
