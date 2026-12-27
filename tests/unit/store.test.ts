@@ -833,6 +833,54 @@ describe("editing version 3", () => {
   });
 });
 
+describe("display positions", () => {
+  const key = STORAGE_KEYS.project;
+  const original = { ...saved, nodes: saved.nodes.map((n, i) => ({ ...n, x: i * 200.25 })) };
+
+  it("keeps fractional coordinates through rename, click-add and removal until a keyboard move", () => {
+    const text = JSON.stringify(original);
+    const storage = memoryStorage({ [key]: text });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    const positions = () => store.getState().nodes.map(n => n.position);
+    const displayed = positions();
+    expect(displayed).toEqual([{ x: 0, y: 0 }, { x: 350, y: 0 }]);
+    expect(storage.getItem(key)).toBe(text);
+    store.setState({ name: "Renamed" });
+    state.addNode("llm");
+    expect(positions()).toEqual([...displayed, { x: 40, y: 226 }]);
+    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(original.nodes);
+    state.onNodesChange(new NodeChangeset([{ type: "remove", id: store.getState().nodes[2].id }]));
+    expect(positions()).toEqual(displayed);
+    expect(storage.getItem(key)).toBe(serializeProject(mapping.flowToProject(mapping.projectToFlow({
+      ...original, name: "Renamed",
+    }))));
+    state.onNodesChange(new NodeChangeset([{ type: "position", id: "a", position: { x: 1, y: 0 }, dragging: false }]));
+    expect(savedProject(storage).nodes.map(n => n.x)).toEqual([1, 350]);
+  });
+
+  it("snaps a drop and a whole selection without moving the other cards", () => {
+    const storage = memoryStorage({ [key]: JSON.stringify(saved) });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    state.addNode("database", { x: 99, y: 45 });
+    const positions = () => store.getState().nodes.map(n => n.position);
+    expect(positions()[2]).toEqual({ x: 0, y: 166 });
+    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(saved.nodes);
+    const writes = vi.spyOn(storage, "setItem");
+    for (const dragging of [true, false]) {
+      state.onNodesChange(new NodeChangeset(["a", "b"].map((id, i) => ({
+        type: "position", id, position: { x: 35 + i * 350, y: 210 }, dragging,
+      }))));
+    }
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(positions()).toEqual([{ x: 0, y: 332 }, { x: 350, y: 332 }, { x: 0, y: 166 }]);
+    expect(savedProject(storage).nodes.map(n => n.x)).toEqual([0, 350, 0]);
+  });
+});
+
 describe("drag saves", () => {
   function setup() {
     const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
