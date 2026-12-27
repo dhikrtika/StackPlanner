@@ -42,7 +42,7 @@ function check(cards: ReturnType<typeof card>[]) {
       if (tooClose(a, next[j])) throw Error("still crowded");
       for (const axis of ["x", "y"] as const) {
         const order = Math.sign(cards[i][axis] - cards[j][axis]);
-        if (order && Math.sign(a[axis] - next[j][axis]) !== order) throw Error("order changed");
+        if (tooClose(cards[i], cards[j]) && order * (a[axis] - next[j][axis]) < 0) throw Error("order changed");
       }
     }
   }
@@ -65,4 +65,18 @@ it("settles collisions deterministically in one pass, including 200 identical po
     check(Array.from({ length: 40 }, (_, i) =>
       card(String(i), ((i * 157 * seed) % 1300) - 600.2, (i * i * seed) % 580 - 200.6)));
   }
+});
+
+it("prefers down for equal vertical distances", () => {
+  expect(snapOffset([point(0, 0)], [point(0, 0)])).toEqual(point(0, 166));
+});
+
+it("allows a neighbor exactly one column away after snapping", () => {
+  expect(snapOffset([point(10, 0)], [point(0, 500), point(350, 0)])).toEqual(point(-10, 0));
+});
+
+it("allows equal columns and leaves distant cards alone", () => {
+  expect(check([card("a", 100, 0), card("b", 200, 0), card("c", 300, 160)])[2].x).toBe(450);
+  const far = card("far", 5000, 100);
+  expect(check([...Array.from({ length: 10 }, (_, i) => card(String(i), 0, i * 10)), far]).at(-1)).toEqual(far);
 });

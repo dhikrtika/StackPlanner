@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { defaults, feed, source } from "../canvases";
+import { defaults, feed, nineParts, source } from "../canvases";
 
 const key = "stackplanner:project";
 const project = {
@@ -151,4 +151,79 @@ test("a refused release preserves the original text and retries the snapped resu
   await restore.evaluate(reset => reset());
   await card(page, "api").click();
   expect(await saved(page)).toBe(original.replace('"x":1240', '"x":1390').replace('"y":1050', '"y":1176'));
+});
+
+test.use({ hasTouch: true });
+
+async function selectPair(page: Page) {
+  await card(page, "input").click();
+  const modifier = await page.evaluate(() => navigator.userAgent.includes("Mac") ? "Meta" : "Control");
+  await page.keyboard.down(modifier);
+  await card(page, "api").click();
+  await page.keyboard.up(modifier);
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+}
+
+for (const zoom of [1, 0.56]) for (const touch of [false, true]) {
+  test(`shaky ${touch ? "touch" : "mouse"} click at ${zoom} selects without moving or writing`, async ({ page }) => {
+    await open(page);
+    if (zoom < 1) for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Zoom Out" }).click();
+    expect(await view(page)).toContain("matrix(" + zoom + ",");
+    await page.evaluate(k => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, text) {
+        if (name === k) performance.mark("write");
+        write.call(this, name, text);
+      };
+    }, key);
+    await selectPair(page);
+    for (const id of ["api", "db"]) {
+      if (touch) {
+        // Chromium coalesces small physical touch moves. Deliver the jitter directly.
+        await card(page, id).evaluate(target => {
+          const box = target.getBoundingClientRect();
+          for (const [type, dx, dy] of [["touchstart", 0, 0], ["touchmove", 3, 2], ["touchend", 3, 2]] as const) {
+            const point = new Touch({ identifier: 1, target, clientX: box.x + 40 + dx, clientY: box.y + 30 + dy });
+            target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, view: window,
+              touches: type === "touchend" ? [] : [point], changedTouches: [point] }));
+          }
+        });
+      } else await drag(page, id, 3, 2);
+      await expect(card(page, id)).toHaveClass(/selected/);
+      await expect(page.locator(".react-flow__node.selected")).toHaveCount(id === "api" ? 2 : 1);
+      expect(await positions(page)).toEqual(spread);
+      expect(await saved(page)).toBe(original);
+      expect(await page.evaluate(() => performance.getEntriesByName("write").length)).toBe(0);
+    }
+  });
+}
+
+test("grabbing the second selected part aligns that part", async ({ page }) => {
+  await open(page);
+  await selectPair(page);
+  await drag(page, "api", -310, 20);
+  await expect.poll(() => positions(page)).toEqual([[690, 960], [1040, 960], [1040, 1126]]);
+});
+
+test("opening and Fit show the outside lines on all sides", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.evaluate(([k, text]) => localStorage.setItem(k, text), [key, JSON.stringify(nineParts)]);
+  await page.goto("/app");
+  const lines = page.locator(".react-flow__edge-path");
+  await expect(lines).toHaveCount(nineParts.edges.length);
+  const before = await view(page);
+  await shot(page, "fit");
+  await page.getByRole("button", { name: "Zoom In" }).click();
+  await page.getByRole("button", { name: "Fit View" }).click();
+  expect(await view(page)).toBe(before);
+  const bounds = (await page.getByTestId("canvas").boundingBox())!;
+  const gaps = await lines.evaluateAll(paths => paths.flatMap(path => {
+    const b = path.getBoundingClientRect();
+    return [b.left, b.top, b.right, b.bottom];
+  }));
+  for (let i = 0; i < gaps.length; i += 4) {
+    expect(Math.min(gaps[i] - bounds.x, gaps[i + 1] - bounds.y,
+      bounds.x + bounds.width - gaps[i + 2], bounds.y + bounds.height - 48 - gaps[i + 3])).toBeGreaterThan(0);
+  }
 });

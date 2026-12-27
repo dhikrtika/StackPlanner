@@ -1081,3 +1081,53 @@ describe("drag saves", () => {
     expect(savedProject(storage)).toEqual(shared);
   });
 });
+
+it.each([v1, v2])("preserves fractional imports over old save %#", text => {
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: text });
+  const imported = { ...shared, nodes: [{ ...shared.nodes[0], x: 30.25, y: -10.75 }] };
+  expect(queueImport(imported, storage)).toBe(true);
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  expect(store.getState().nodes[0].position).toEqual({ x: 30.25, y: -10.75 });
+  expect(savedProject(storage)).toEqual(imported);
+});
+
+function checkReload(points: { x: number; y: number }[], drop?: { x: number; y: number }) {
+  const nodes = points.map((p, i) => ({ ...saved.nodes[0], id: String(i), ...p }));
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify({ ...defaults, nodes, edges: [] }) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  store.getState().addNode("database", drop);
+  expect(savedProject(storage).nodes.slice(0, nodes.length)).toEqual(nodes);
+  const reload = createCanvasStore(storage);
+  reload.getState().hydrate();
+  const after = reload.getState().nodes;
+  expect(after).toHaveLength(nodes.length + 1);
+  store.getState().nodes.forEach(({ position: p }, i) => {
+    const q = after[i].position;
+    if (Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) > 1) expect(q).toEqual(p);
+  });
+}
+
+it.each([[210, 110], [200, 90]])("keeps a click-add in place on a %i by %i grid", (dx, dy) => {
+  checkReload(Array.from({ length: 14 }, (_, i) => ({ x: 40 + i % 4 * dx, y: 60 + Math.floor(i / 4) * dy })));
+});
+
+it("keeps 1000 random clicks and drops stable through reload with duplicate pairs", () => {
+  let seed = 12345;
+  const random = (max: number) => (seed = seed * 16807 % 2147483647) % max;
+  for (let i = 0; i < 1000; i++) {
+    const dx = 100 + random(151), dy = 100 + random(151);
+    const points = [0, 0, 1, 2, 3, 4, 4, 5].map(j => ({ x: 40 + j % 3 * dx, y: 60 + Math.floor(j / 3) * dy }));
+    checkReload(points, i % 2 ? { x: random(1400) - 200, y: random(900) - 200 } : undefined);
+  }
+});
+
+it("keeps drops clear of the visible layout even over hidden original positions", () => {
+  let seed = 12345;
+  const random = (max: number) => (seed = seed * 16807 % 2147483647) % max;
+  for (let i = 0; i < 1000; i++) {
+    const points = Array.from({ length: 8 }, () => ({ x: random(800) + i % 2 * 0.25, y: random(600) + i % 2 * 0.75 }));
+    checkReload(points, { x: random(1200), y: random(900) });
+  }
+});
