@@ -500,4 +500,5 @@ it("names speed when it ties a plan within rounding tolerance", () => {
   const r = run(project([front, { ...server, service: "render", capacity: 10.000000000000002 }], [line("f", "s")]));
   expect(r.nodes.s!.breaksAt).toBeCloseTo(8640);
   expect(r.nodes.s!.breakLimit?.kind).toBe("speed");
+  expect(r.nodes.s!.limit?.kind).toBe("speed");
 });

@@ -1,6 +1,6 @@
 import { formatComparison } from "@/core/format";
 import { targetSummary } from "@/core/targetSummary";
-import { breakingPoint } from "../cost";
+import { breakingPoint, SmallCost } from "../cost";
 import { CheckIcon, OverIcon } from "../icons";
 import { STATUS_STYLE } from "../nodes/parts";
 import { cardName } from "../nodes/ShapeNode";
@@ -45,7 +45,7 @@ export function TargetFields() {
               className="h-9 min-w-[4.75rem] field-sizing-content shrink-0 focus:w-[4.75rem] aria-invalid:w-[4.75rem] rounded border border-control bg-surface px-1.5 text-field text-ink focus:border-ink" />
             <div className="flex items-center gap-[5px] whitespace-nowrap text-xs font-medium">
               {field.check && <Verdict pass={field.check.pass} size={13} />}
-              <span data-testid={field.id} className={field.color}><span title={field.title}>{field.text}</span></span>
+              <span data-testid={field.id} className={field.color}><span title={field.title}>{field.text === "<$0.01" ? <SmallCost /> : field.text}</span></span>
             </div>
           </div>
         </div>

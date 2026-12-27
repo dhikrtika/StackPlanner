@@ -373,3 +373,16 @@ it("uses the same boundary for a paid usage credit", () => {
   expect(cost(included * (1 + 1e-10))).toBe(20);
   expect(cost(included + 1)).toBeGreaterThan(20);
 });
+
+it("returns the billed plan, signed gap and credit actually used", () => {
+  const bill = (usage: number) => computeNode({ id: "s", service: "vercel-functions", plan: "free" },
+    workload(1), CATALOG, usage / 30);
+  for (const [usage, gap, credit] of [[999990, -10, 0], [1000000 + 1e-10, 0, 0], [7500000, 6500000, 4.5], [40000000, 39000000, 20]]) {
+    const result = bill(usage);
+    expect(result.meters[0].gap).toBeCloseTo(gap, 9);
+    expect(result.pricedAsPaid).toBe(gap > 0);
+    expect(result.creditUsed).toBe(credit);
+    const gross = result.service!.paidPlan.basePrice + result.meters[0].paidCost;
+    expect(result.cost).toBeCloseTo(result.pricedAsPaid ? gross - result.creditUsed : 0);
+  }
+});

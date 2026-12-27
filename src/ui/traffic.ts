@@ -3,25 +3,45 @@
 import { createContext, useContext, useMemo } from "react";
 import { CATALOG } from "@/core/catalog";
 import { findService, type Status } from "@/core/costEngine";
-import { formatAmount, formatCount } from "@/core/format";
+import { formatAmount, formatCount, formatShortCount } from "@/core/format";
 import { computeTrafficProject } from "@/core/trafficProject";
 import type { Project } from "@/shared/types";
 import { flowToProject, type FlowProject } from "./flowMapping";
 import { useCanvas } from "./storeContext";
 
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-
 export function rateLabel(rate: number) {
-  return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? compact.format(rate) : formatCount(rate)) + "/s";
+  return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? formatShortCount(rate) : formatCount(rate)) + "/s";
 }
 
-export function rateWords(rate: number) {
-  if (rate > 0 && rate < 1) return "less than 1 request per second";
-  return capacityWords(Math.round(rate));
+function cleanRate(rate: number) {
+  return Number(rate.toPrecision(15));
+}
+
+const MAX_FRACTION_DIGITS = 100; // Intl.NumberFormat limit
+
+function peakLabel(peak: number, capacity: number | null) {
+  const digits = capacity === null ? 0 : formatAmount(cleanRate(capacity)).split(".")[1]?.length ?? 0;
+  if (!digits && peak > 0 && peak < 1) return "<1";
+  const rounded = capacity === null ? peak : cleanRate(peak);
+  const shown = digits > MAX_FRACTION_DIGITS ? formatAmount(rounded) : rounded.toLocaleString("en-US", { maximumFractionDigits: digits });
+  return peak > 0 && shown === "0" ? "<1" : shown;
+}
+
+function requests(value: string) {
+  return `${value} request${value === "1" ? "" : "s"} per second`;
+}
+
+export function rateWords(rate: number, capacity: number | null = null) {
+  const shown = peakLabel(rate, capacity);
+  return shown === "<1" ? "less than 1 request per second" : requests(shown);
+}
+
+export function peakComparison(peak: number, capacity: number) {
+  return `${peakLabel(peak, capacity)} of ${capacityWords(capacity)}`;
 }
 
 export function capacityWords(rate: number) {
-  return `${formatAmount(rate)} request${rate === 1 ? "" : "s"} per second`;
+  return requests(formatAmount(cleanRate(rate)));
 }
 
 // React Flow also updates nodes on selection, measurement and every drag frame.

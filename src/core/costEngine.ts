@@ -71,6 +71,8 @@ export interface MeterResult {
   percent: number | null;
   /** This meter's share of the cost on the paid plan (before credit), in USD. */
   paidCost: number;
+  /** Positive over the limit, negative when usage remains. */
+  gap: number;
   /** e.g. "150,000 requests × 15 KB = 2.25 GB". */
   formula: string;
   assumption: string;
@@ -95,6 +97,8 @@ export interface NodeResult {
   status: Status;
   /** Monthly cost in USD. On a free plan over its limit, this is what the paid plan would cost. */
   cost: number;
+  pricedAsPaid: boolean;
+  creditUsed: number;
   /** DAU at which the limiting meter reaches 100%, or null if nothing is capped. */
   breakingDau: number | null;
 }
@@ -184,12 +188,6 @@ export function formatAmount(value: number): string {
   return Math.abs(value) >= 100 ? count.format(value) : amount.format(value);
 }
 
-/** Paid plan's monthly cost for a set of meter costs. */
-function paidTotal(service: ServiceDef, meterCosts: number[]): number {
-  const usage = meterCosts.reduce((sum, c) => sum + c, 0);
-  return service.paidPlan.basePrice + overage(usage, service.paidPlan.credit ?? 0);
-}
-
 export function findService(catalog: Catalog, id: string | null): ServiceDef | null {
   if (id === null) return null;
   return catalog.find((s) => s.id === id) ?? null;
@@ -207,6 +205,8 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
       limitingMeter: null,
       status: "none",
       cost: 0,
+      pricedAsPaid: false,
+      creditUsed: 0,
       breakingDau: null,
     };
   }
@@ -228,6 +228,7 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
       usage,
       limit,
       percent: limit === null ? null : (usage / limit) * 100,
+      gap: limit === null ? 0 : overage(usage, limit) - overage(limit, usage),
       paidCost: paidMeterCost(m.paid, usage),
       formula: meterFormula(m, workload, usage, dailyUse),
       assumption: m.assumption,
@@ -242,8 +243,12 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const percent = limitingMeter?.percent ?? null;
   const status = statusFor(percent);
 
-  const paidCost = paidTotal(service, meters.map((m) => m.paidCost));
-  const cost = plan === "paid" ? paidCost : status === "over" ? paidCost : 0;
+  const pricedAsPaid = plan === "paid" || status === "over";
+  const usageCost = meters.reduce((sum, m) => sum + m.paidCost, 0);
+  const credit = service.paidPlan.credit ?? 0;
+  const charged = overage(usageCost, credit);
+  const creditUsed = !pricedAsPaid ? 0 : charged > 0 ? credit : usageCost;
+  const cost = pricedAsPaid ? service.paidPlan.basePrice + charged : 0;
 
   // Usage is linear in DAU, so the breaking point is the limit divided by usage per single user.
   const perUser = monthlyDrivers({ ...workload, dau: 1 });
@@ -252,5 +257,5 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const breakingDau =
     dailyUse === undefined && limitingMeter?.limit != null && usagePerUser > 0 ? limitingMeter.limit / usagePerUser : null;
 
-  return { service, plan, meters, percent, limitingMeter, status, cost, breakingDau };
+  return { service, plan, meters, percent, limitingMeter, status, cost, pricedAsPaid, creditUsed, breakingDau };
 }

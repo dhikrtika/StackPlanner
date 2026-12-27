@@ -209,13 +209,13 @@ test("a five-digit percentage keeps priority over a million-scale rate at both s
 
 for (const [expected, dau, requestsPerUser, peakFactor, capacity, icon] of [
   ["12k% 1.2M/s", 1_000_000, 20000, 5, 10000, true],
-  ["7235% 578.7M/s", 10_000_000, 100000, 50, 7_999_000, true],
-  ["1158% 11.6K/s", 1_000_500, 200, 5, 1000, true],
-  ["100M% 578.7M/s", 10_000_000, 100000, 50, 579, true],
-  ["1200B% 578.7M/s", 10_000_000, 100000, 50, 0.05, true],
-  ["100% 578.7M/s", 10_000_000, 100000, 50, 579_000_000, true],
-  ["83% 578.7M/s", 10_000_000, 100000, 50, 700_000_000, true],
-  ["58% 578.7M/s", 10_000_000, 100000, 50, 1_000_000_000, false],
+  ["7235% 580M/s", 10_000_000, 100000, 50, 7_999_000, true],
+  ["1158% 12k/s", 1_000_500, 200, 5, 1000, true],
+  ["100M% 580M/s", 10_000_000, 100000, 50, 579, true],
+  ["1200B% 580M/s", 10_000_000, 100000, 50, 0.05, true],
+  ["100% 580M/s", 10_000_000, 100000, 50, 579_000_000, true],
+  ["83% 580M/s", 10_000_000, 100000, 50, 700_000_000, true],
+  ["58% 580M/s", 10_000_000, 100000, 50, 1_000_000_000, false],
 ] as const) {
   test(`both card sizes show ${expected} with wider text`, async ({ page }) => {
     await open(page, {
@@ -233,8 +233,8 @@ test("the compact row makes room as soon as the warning icon appears", async ({ 
     ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 700_000_000 }], edges: [],
     workload: { ...nineParts.workload, dau: 8_400_000, requestsPerUser: 100_000, peakFactor: 50 },
   });
-  await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.04em }' });
-  await checkCardSizes(page, "frontend", "69% 486.1M/s", false);
+  await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 0.16em }' });
+  await checkCardSizes(page, "frontend", "69% 490M/s", false);
   const row = status(page, "frontend");
   await expect(row.locator("[data-wide]")).toHaveCount(0);
   // At 8.5M users only the icon changes the width of the tabular labels.
@@ -244,11 +244,11 @@ test("the compact row makes room as soon as the warning icon appears", async ({ 
     slider.valueAsNumber = 986;
     slider.dispatchEvent(new Event("input", { bubbles: true }));
   }));
-  expect(frame).toEqual(["70% 491.9M/s", true, true]);
+  expect(frame).toEqual(["70% 490M/s", true, true]);
 });
 
 // Behind a queue, even a four-digit peak can have a calm or near-limit average.
-for (const [capacity, expected, icon] of [[7_999_000, "7235% 578.7M/s", true], [10_000_000, "5787% 578.7M/s", false]] as const) {
+for (const [capacity, expected, icon] of [[7_999_000, "7235% 580M/s", true], [10_000_000, "5787% 580M/s", false]] as const) {
   for (const spacing of ["normal", "0.04em"]) {
     test(`queued peak ${expected} fits at both sizes with ${spacing} spacing`, async ({ page }) => {
       const [frontend, queue, worker] = [nineParts.nodes[0], nineParts.nodes[7], nineParts.nodes[8]];
@@ -274,7 +274,7 @@ test("the rate returns when the percentage no longer needs the whole row", async
   const wide = await page.addStyleTag({ content: '[data-row="status"] > span { letter-spacing: 5px }' });
   await expect(row).toHaveText("7235%");
   await wide.evaluate(el => { el.textContent = ""; });
-  await expect(row).toHaveText("7235% 578.7M/s");
+  await expect(row).toHaveText("7235% 580M/s");
 });
 
 for (const mode of ["pointer", "keyboard"]) {
@@ -1005,3 +1005,62 @@ for (const [width, height] of [[1440, 900], [1024, 768]]) for (const font of [10
     expect(await knob.evaluate(el => getComputedStyle(el).outlineColor === getComputedStyle(el).stroke)).toBe(true);
   });
 }
+
+test("three frontends share the free invocation limit without phantom overage", async ({ page }) => {
+  const front = nineParts.nodes[0];
+  for (const [dau, gap] of [[100000, "0 left"], [99999, "10 left"], [100001, "10 over"]] as const) {
+    await open(page, {
+      ...nineParts, workload: { ...nineParts.workload, dau, requestsPerUser: 1 },
+      nodes: [front, { ...front, id: "b", y: 300 }, { ...front, id: "c", y: 500 },
+        { id: "fn", kind: "serverless", service: "vercel-functions", plan: "free", label: "Functions", x: 350, y: 100 }],
+      edges: [{ id: "in", source: "frontend", target: "fn" }],
+    });
+    await node(page, "fn").click();
+    await expect(page.getByTestId("limit-row")).toBeVisible();
+    await expect(page.getByTestId("limit-row")).toHaveText("Free tier: 1M invocations" + gap);
+  }
+});
+
+test("fractional peak and positive sub-cent bill stay readable", async ({ page }) => {
+  await open(page, { ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 1.5, price: 0.009 }], edges: [],
+    workload: { ...nineParts.workload, dau: 129600, requestsPerUser: 1, peakFactor: 1 } });
+  const card = node(page, "frontend");
+  await expect(page.getByTestId("summary-total")).toHaveText("<$0.01");
+  await expect(page.getByTestId("total-cost").getByRole("img")).toHaveAccessibleName("less than one cent");
+  await card.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Receives 1.5 requests per second at peak.");
+  await card.click();
+  await expect.soft(page.getByTestId("inspector")).toContainText("1.5 of 1.5 requests per second");
+  await expect.soft(card).toHaveAccessibleName(/less than one cent a month/);
+  for (const id of ["node-cost", "total-cost", "inspector"]) {
+    await expect.soft(page.getByTestId(id)).toContainText("<$0.01");
+  }
+});
+
+test("the panel deducts only the used credit and multiplies the per-unit price", async ({ page }) => {
+  await open(page, {
+    ...nineParts, workload: { ...nineParts.workload, dau: 100000, requestsPerUser: 1 },
+    nodes: [nineParts.nodes[0], { id: "fn", kind: "serverless", service: "vercel-functions",
+      plan: "paid", units: 2, label: "Functions", x: 350, y: 100 }],
+    edges: [{ id: "in", source: "frontend", target: "fn" }],
+  });
+  await node(page, "fn").click();
+  const formula = page.getByLabel("Where this number comes from");
+  await expect(formula).toBeVisible();
+  const text = await formula.textContent();
+  expect.soft(text).toContain("Function invocations usage$0.90");
+  expect.soft(text).toContain("Included usage credit−$0.90");
+  expect.soft(text).toContain("2 units × $20.00$40.00");
+});
+
+test("three units show a clean speed limit throughout the canvas", async ({ page }) => {
+  await open(page, { ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 1.1, units: 3 }], edges: [],
+    workload: { ...nineParts.workload, dau: 100000, requestsPerUser: 288, peakFactor: 1 } });
+  const card = node(page, "frontend");
+  await expect.soft(page.getByTestId("inspector")).toContainText("limit of 3.3 requests per second");
+  await card.hover();
+  await expect.soft(page.getByRole("tooltip")).toContainText("of 3.3 requests per second");
+  await expect.soft(page.getByRole("tooltip")).toContainText("Receives 333.3 requests per second at peak.");
+  await card.click();
+  await expect(page.getByTestId("inspector")).toContainText("333.3 of 3.3 requests per second");
+});

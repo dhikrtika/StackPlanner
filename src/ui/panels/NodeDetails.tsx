@@ -11,7 +11,7 @@ import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, InfoIcon, Triangle
 import { STATUS_STYLE, StatusPercent, UsageBar } from "../nodes/parts";
 import { useCanvas } from "../storeContext";
 import { AmountInput, useAmountErrors } from "./AmountInput";
-import { capacityWords, rateWords, useTraffic, type CardTraffic } from "../traffic";
+import { peakComparison, rateWords, useTraffic, type CardTraffic } from "../traffic";
 import { cardName } from "../nodes/ShapeNode";
 import { GlyphBox, Row, SectionLabel } from "./pieces";
 
@@ -151,11 +151,9 @@ function Meters({ result, dau }: { result: CardTraffic; dau: number }) {
 /** "Where this number comes from": usage chain, limit, and how the monthly cost is built. */
 function Formula({ result }: { result: CardTraffic }) {
   const service = result.service;
-  const { limit, meters: all } = result.flow!;
+  const { limit, meters: all, pricedAsPaid, creditUsed } = result.flow!;
   const { units, unitPrice, value, source } = result.cost!;
   const meters = service?.kind === "llm" ? all : limit?.kind === "plan" ? [limit.meter] : all.slice(0, 1);
-  const pricedAsPaid = result.plan === "paid" || all.some(m => statusFor(m.percent) === "over");
-  const credit = service?.paidPlan.credit ?? 0;
   if (!service && source !== "fixed") return null;
   return (
     <section className="flex flex-col gap-1.5 border-t border-line pt-2 max-[1360px]:gap-1 max-[1360px]:pt-1" aria-label="Where this number comes from">
@@ -167,7 +165,7 @@ function Formula({ result }: { result: CardTraffic }) {
         <div key={m.id} className="flex flex-col gap-1">
           <p className="tabular-nums text-xs text-muted">{m.formula}</p>
           {m.limit !== null && (
-            <LimitRow plan={result.plan} limit={formatQuantity(m.limit, m.unit)} gap={formatQuantity(m.usage - m.limit, m.unit)} over={m.usage > m.limit} />
+            <LimitRow plan={result.plan} limit={formatQuantity(m.limit, m.unit)} gap={formatQuantity(m.gap, m.unit)} over={m.gap > 0} />
           )}
         </div>
       ))}
@@ -179,7 +177,7 @@ function Formula({ result }: { result: CardTraffic }) {
             {service.paidPlan.basePrice > 0 && (
               <Row
                 label={`${result.plan === "free" ? `Needs ${service.paidPlan.name}` : `${service.paidPlan.name} plan`}, flat`}
-                value={formatUSD(service.paidPlan.basePrice)}
+                value={<Cost amount={service.paidPlan.basePrice} />}
               />
             )}
             {all
@@ -187,10 +185,10 @@ function Formula({ result }: { result: CardTraffic }) {
               .map((m) => (
                 <Row key={m.id} label={`${m.label} usage`} value={<Cost amount={m.paidCost} />} />
               ))}
-            {credit > 0 && <Row label="Included usage credit" value={`−${formatUSD(Math.min(credit, all.reduce((s, m) => s + m.paidCost, 0)))}`} />}
+            {!!service.paidPlan.credit && <Row label="Included usage credit" value={<>−<Cost amount={creditUsed} /></>} />}
           </>
         )}
-        <Row label={units > 1 ? `${units} units × ${formatUSD(unitPrice)}` : "Per month"} value={<Cost amount={value} />} strong />
+        <Row label={units > 1 ? <>{units} units × <Cost amount={unitPrice} exact /></> : "Per month"} value={<Cost amount={value} />} strong />
       </div>
       {service && <>
         <p className="text-xs text-muted">
@@ -297,7 +295,7 @@ export function NodeDetails({ node }: { node: FlowNode }) {
       {kind === "llm" && <AiSettings />}
       {!message && flow && <>
         <Row label="At peak" value={flow.speed.capacity === null ? rateWords(flow.peak.total)
-          : `${flow.peak.total > 0 && flow.peak.total < 1 ? "<1" : formatCount(flow.peak.total)} of ${capacityWords(flow.speed.capacity)}`} />
+          : peakComparison(flow.peak.total, flow.speed.capacity)} />
         <Meters result={result} dau={dau} />
         <Formula result={result} />
       </>}

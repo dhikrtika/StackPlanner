@@ -13,7 +13,7 @@ export function formatUSD(amount: number): string {
   if (!Number.isFinite(amount) || amount < 0) {
     throw new RangeError(`Cost must be a non-negative finite number, got ${amount}`);
   }
-  return usd.format(amount);
+  return amount > 0 && amount < 0.01 ? "<$0.01" : usd.format(amount);
 }
 
 const compactUsd = new Intl.NumberFormat("en-US", {
