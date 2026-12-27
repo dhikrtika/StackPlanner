@@ -52,6 +52,7 @@ function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (d
             case "PageDown":
             case "PageUp":
               keyboardChange.current = e.key === "PageDown" ? position > 0 : position < SLIDER_STEPS;
+              if (!keyboardChange.current) revealKnob(knob.current!);
               return;
             case "Home": next = DAU_MIN; break;
             case "End": next = DAU_MAX; break;
@@ -63,6 +64,7 @@ function DailyUsersSlider({ dau, onChange, raised }: { dau: number; onChange: (d
           }
           e.preventDefault();
           keyboardChange.current = next !== dau;
+          if (!keyboardChange.current) revealKnob(knob.current!);
           onChange(next);
         }}
         className="dau-slider absolute -left-[13px] -bottom-[18px] h-11 w-[calc(100%+26px)]"

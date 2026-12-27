@@ -134,6 +134,8 @@ body .react-flow .react-flow__attribution a:focus-visible {
   outline: none;
 }
 svg:has(+ .dau-slider:focus-visible) {
+  z-index: 1;
+  pointer-events: none;
   outline: 2px solid var(--color-ink);
 }
 .dau-slider::-webkit-slider-thumb {
