@@ -100,7 +100,7 @@ function Rate({ rate, percent, status, small }: { rate: number; percent: string;
   return (
     <span className="relative h-4 min-w-0 flex-1 overflow-hidden text-xs font-normal text-muted">
       <span ref={slot} className="block" />
-      <span aria-hidden className="invisible absolute top-0 left-0 w-max before:content-['0']" />
+      <span className="invisible absolute top-0 left-0 w-max before:content-['0']" />
     </span>
   );
 }
