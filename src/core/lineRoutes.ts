@@ -123,6 +123,19 @@ function grid(cards: readonly Card[], w: number, h: number, gap: number, extra: 
   return { xs, ys, rows };
 }
 
+export function routingFloor(cards: readonly Point[], screenW: number, screenH: number, zoom: number) {
+  let floor = zoom < 0.65 ? 0.56 : 0.65;
+  // Closely spaced older designs can require a higher minimum zoom.
+  for (let i = 0; i < cards.length && floor < zoom; i++) {
+    for (let j = 0; j < i; j++) {
+      const x = Math.abs(cards[i].x - cards[j].x), y = Math.abs(cards[i].y - cards[j].y);
+      const required = Math.min((screenW + 16) / x, (screenH + 16) / y);
+      floor = Math.min(zoom, Math.max(floor, required));
+    }
+  }
+  return floor;
+}
+
 export function lineRoutes(cards: readonly Card[], size: { width: number; height: number }, zoom: number,
   edges: readonly Edge[], previous?: Layout): Layout {
   const { width, height } = size;
@@ -135,15 +148,7 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
   // At higher zoom only the port stubs extend into the space vacated by the card.
   const screenW = Math.round(width * zoom * 1e8) / 1e8;
   const screenH = Math.round(height * zoom * 1e8) / 1e8;
-  let floor = zoom < 0.65 ? 0.56 : 0.65;
-  // Closely spaced older designs can require a higher minimum zoom.
-  for (let i = 0; i < cards.length && floor < zoom; i++) {
-    for (let j = 0; j < i; j++) {
-      const x = Math.abs(cards[i].x - cards[j].x), y = Math.abs(cards[i].y - cards[j].y);
-      const required = Math.min((screenW + 16) / x, (screenH + 16) / y);
-      floor = Math.min(zoom, Math.max(floor, required));
-    }
-  }
+  const floor = routingFloor(cards, screenW, screenH, zoom);
   const gap = 8 / floor, w = screenW / floor, h = screenH / floor;
   const dx = (width - w) / 2, dy = (height - h) / 2;
   // Only the departure and first bend move relative to the center as zoom

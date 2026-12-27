@@ -1,4 +1,4 @@
-import { lineRoutes } from "@/core/lineRoutes";
+import { lineRoutes, routingFloor } from "@/core/lineRoutes";
 import { cardSize } from "./cardZoom";
 import type { FlowEdge, FlowNode } from "./flowMapping";
 
@@ -20,17 +20,31 @@ export function roundedPath(points: Point[], zoom: number) {
 }
 
 export function createRouting() {
-  let settled: Layout | undefined;
+  const settled = new Map<boolean, Layout>();
   function route(nodes: FlowNode[], edges: FlowEdge[], zoom: number) {
     const cards = nodes.map(n => ({ id: n.id, ...n.position }));
     const size = cardSize(zoom);
     const width = size.width / zoom, height = size.height / zoom;
-    const layout = lineRoutes(cards, { width, height }, zoom, edges, settled);
+    // Compare routes at the largest card size in this tier, independent of the viewport.
+    const floor = routingFloor(cards, size.width, size.height, zoom);
+    const base = { width: size.width / floor, height: size.height / floor };
+    const layout = lineRoutes(cards, base, floor, edges, settled.get(size.small));
     const positions = new Map(cards.map(c => [c.id, c]));
     const targets = new Set<string>();
     const lines = new Map<string, LineGeometry>();
     for (const edge of edges) {
       let points = layout.routes.get(edge.id)!.points;
+      if (points.length && zoom !== floor) {
+        const a = positions.get(edge.source)!, b = positions.get(edge.target)!;
+        const dx = (width - base.width) / 2, dy = (height - base.height) / 2;
+        const offset = points[0].y - (a.y + base.height / 2);
+        points = points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+        const last = points.length - 1;
+        points[0] = { x: a.x + width, y: a.y + height / 2 + offset * floor / zoom };
+        points[1].y = points[0].y;
+        points[last] = { x: b.x, y: b.y + height / 2 };
+        points[last - 1].y = points[last].y;
+      }
       if (!points.length) {
         // Leave a selectable loop outside even completely coincident cards.
         const a = positions.get(edge.source), b = positions.get(edge.target);
@@ -44,7 +58,7 @@ export function createRouting() {
       lines.set(edge.id, { points, arrow: !targets.has(edge.target), zoom });
       targets.add(edge.target);
     }
-    return { lines, commit: () => { settled = layout; } };
+    return { lines, commit: () => { settled.set(size.small, layout); } };
   }
   return route;
 }
