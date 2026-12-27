@@ -9,6 +9,32 @@ async function open(page: Page, text: string) {
 
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project")!));
 
+test("repeated edge IDs draw a line to each target without changing the save", async ({ page }) => {
+  const project = {
+    version: 3, name: full.name, targets: full.targets,
+    nodes: full.nodes.slice(0, 3).map(({ id, kind, label, service, plan }, i) =>
+      ({ id, kind, label, service, plan, x: i ? 450 : 40, y: [200, 50, 350][i] })),
+    edges: [full.edges[0], { ...full.edges[0], target: "loadBalancer", calls: 2 }],
+    workload: full.workload,
+  };
+  const text = JSON.stringify(project);
+  await open(page, text);
+  const paths = page.locator(".react-flow__edge-path");
+  await expect(paths).toHaveCount(2);
+  for (const { target } of project.edges) {
+    const handle = page.locator(`.react-flow__node[data-id="${target}"] .react-flow__handle-left`);
+    await expect.poll(() => handle.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const paths = document.querySelectorAll<SVGPathElement>(".react-flow__edge-path");
+      return Math.min(...Array.from(paths, path => {
+        const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!);
+        return Math.hypot(end.x - box.x - box.width / 2, end.y - box.y - box.height / 2);
+      }));
+    }), { message: `Line ends at ${target}` }).toBeLessThan(10);
+  }
+  expect(await page.evaluate(() => localStorage.getItem("stackplanner:project"))).toBe(text);
+});
+
 for (const [i, text] of [v1, v2].entries()) {
   test(`version ${i + 1} preserves the original and reopens at the same rounded positions`, async ({ page }) => {
     const old = JSON.parse(text);

@@ -33,6 +33,23 @@ const lb = part("lb", "loadBalancer");
 const cache = part("cache", "cache", { hitRate: 0.8 });
 const chain = [line("f", "s"), line("s", "db")];
 
+it("identifies parallel AI calls and every line with a calculated source around a cycle", () => {
+  const p = project([front, server, cache, db, part("__proto__", "llm"), part("end", "worker")], [
+    line("f", "__proto__", { id: "__proto__", calls: 2 }),
+    line("f", "__proto__", { id: "default" }),
+    line("f", "s"), line("s", "cache"), line("cache", "s"), line("s", "db"), line("db", "end"),
+  ], { dau: 86_400, requestsPerUser: 8, aiCallsPerUser: 3, peakFactor: 2 });
+  const r = run(p);
+  expect(r.problems).toContainEqual({ kind: "cycle", ids: ["cache", "db", "end", "s"] });
+  expect(r.lines).toHaveLength(3);
+  expect(r.lines).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "__proto__", from: "f", to: "__proto__", average: expect.objectContaining({ total: 16 }) }),
+    expect.objectContaining({ id: "default", from: "f", to: "__proto__", average: expect.objectContaining({ total: 3 }) }),
+    expect.objectContaining({ id: "f-s", from: "f", to: "s", average: expect.objectContaining({ total: 8 }) }),
+  ]));
+  expect(run({ ...p, edges: p.edges.toReversed() })).toEqual(r);
+});
+
 it.each([true, false])("prices the typed design with cache = %s", (cached) => {
   const servers = ["a", "b"].map((id) => part(id, "server", { capacity: 800, price: 70 }));
   const nodes = [
