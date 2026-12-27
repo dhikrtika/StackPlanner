@@ -28,6 +28,11 @@ function hits(s: ReturnType<typeof segments>[number], p: Point, z: number, margi
 
 function inspect(l: Layout, z: number) {
   const { routes, joins } = run(l, z);
+  for (const j of joins) {
+    const members = j.ids.map(id => l.edges.find(e => e.id === id)!);
+    if (!members.every(e => e.source === members[0].source) && !members.every(e => e.target === members[0].target))
+      throw Error("Unrelated lines marked as joined");
+  }
   const { width, height } = dimensions(z);
   const gap = 8 / z;
   const seen = [];
@@ -63,7 +68,7 @@ function inspect(l: Layout, z: number) {
           if (part.horizontal !== s.horizontal || (s.horizontal ? s.y !== part.y : s.x !== part.x)) return sum;
           return sum + Math.max(0, Math.min(end, s.horizontal ? part.right : part.bottom) - Math.max(start, s.horizontal ? part.x : part.y));
         }, 0);
-        if (Math.abs(covered - end + start) > epsilon) throw Error("Missing shared segment");
+        if (Math.abs(covered - end + start) > epsilon) throw Error("Missing shared segment " + JSON.stringify({ s, prior, points, e, z, covered }));
       }
       seen.push({ e, s, constrained });
     }
@@ -153,4 +158,20 @@ it("bounds full calculation time with headroom for shared machines", () => {
     }).sort((a, b) => a - b);
     expect((times[9] + times[10]) / 2).toBeLessThan(100);
   }
+});
+
+it("uses the available space in older designs and avoids needless detours in the sample", () => {
+  const nodes = [{ id: "a", x: 0, y: 0 }, { id: "b", x: 250, y: 0 }];
+  expect(inspect({ nodes, edges: [{ id: "one", source: "a", target: "b" }] }, 1)).toBe(0);
+  const path = run(nineParts, 0.65).routes.get("server2-cache")!.points;
+  expect(path.every((p, i) => !i || p.y <= path[i - 1].y)).toBe(true);
+  const { routes } = run(nineParts, 0.65);
+  expect(routes.get("balancer-server1")!.points.slice(0, 4)).toEqual(routes.get("balancer-server2")!.points.slice(0, 4));
+});
+
+it("reports invalid geometry without passing on non-finite coordinates", () => {
+  const nodes = [{ id: "a", x: 0, y: NaN }, { id: "b", x: 0, y: 0 }];
+  const edges = [{ id: "bad", source: "a", target: "b" }];
+  expect(run({ nodes, edges }).routes.get("bad")).toEqual({ points: [], constrained: true });
+  expect(run({ nodes, edges }, 0).routes.get("bad")).toEqual({ points: [], constrained: true });
 });
