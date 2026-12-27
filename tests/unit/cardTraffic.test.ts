@@ -35,6 +35,9 @@ test("peak comparison keeps the capacity precision and grouped digits", () => {
 });
 
 test("speed comparisons discard multiplication noise and preserve fractional peaks", () => {
+  const peak = (86_400 * 3 / 86_400) * 1.1;
+  expect.soft(peakComparison(peak, 1e-16)).toBe("3.3 of 0.0000000000000001 requests per second");
+  expect.soft(rateWords(peak, 1e-16)).toBe("3.3 requests per second");
   expect.soft(peakComparison(1000 / 3, 1.1 * 3)).toBe("333.3 of 3.3 requests per second");
   expect.soft(peakComparison(0.5, 0.5)).toBe("0.5 of 0.5 requests per second");
   expect.soft(peakComparison(0.001, 0.5)).toBe("<1 of 0.5 requests per second");
