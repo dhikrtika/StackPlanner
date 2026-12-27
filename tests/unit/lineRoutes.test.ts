@@ -220,3 +220,11 @@ for (const z of [0.56, 0.65, 1]) {
     }
   });
 }
+
+it("uses a straight offset only when another route leaves the card", () => {
+  const nodes = [{ id: "a", x: 0, y: 0 }, { id: "b", x: 350, y: 20 }, { id: "c", x: 350, y: 210 }];
+  const edges = [{ id: "b", source: "a", target: "b" }, { id: "c", source: "a", target: "c" }];
+  expect(inspect({ nodes, edges }, 1)).toBe(0);
+  expect(run({ nodes, edges }).routes.get("b")!.points).toEqual([{ x: 188, y: 58.5 }, { x: 350, y: 58.5 }]);
+  expect(run({ nodes: nodes.slice(0, 2), edges }).routes.get("b")!.points[0].y).toBe(38.5);
+});

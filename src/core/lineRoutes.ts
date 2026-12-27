@@ -5,15 +5,15 @@ type Route = { points: Point[]; constrained: boolean };
 type Join = { from: Point; to: Point; ids: string[] };
 type Layout = { routes: Map<string, Route>; joins: Join[] };
 type Interval = { lo: number; hi: number };
-type Wire = Interval & { edge: Edge; at: number; sign: number };
-type Lane = { at: number; blocks: Interval[]; wires: Wire[] };
+type Wire = Interval & { slack?: number; edge: Edge; at: number; sign: number };
+type Lane = { visited?: Span[]; at: number; slack: number; blocks: Interval[]; wires: Wire[] };
 type Span = Interval & { lane: Lane; start: number; parent?: Span };
 const eps = 1e-7;
 
 function lanes(coords: number[]): Lane[] {
   return coords.sort((a, b) => a - b)
     .filter((v, i) => !i || v - coords[i - 1] > eps)
-    .map(at => ({ at, blocks: [], wires: [] }));
+    .map(at => ({ at, visited: undefined, slack: 0, blocks: [], wires: [] }));
 }
 
 // How far can we travel in either direction before meeting a card or a parallel line?
@@ -25,7 +25,9 @@ function reach(lane: Lane, start: number, edge: Edge, parent?: Span, reverse = f
     else return { lo: Infinity, hi: -Infinity, lane, start };
   }
   for (const w of lane.wires) {
-    const share = Math.abs(lane.at - w.at) < eps && (edge.source === w.edge.source || edge.target === w.edge.target);
+    if (w.hi <= lo || w.lo >= hi) continue;
+    const share = (w.slack ?? 0) === lane.slack && Math.abs(lane.at - w.at) < eps &&
+      (edge.source === w.edge.source || edge.target === w.edge.target);
     const sign = reverse ? -w.sign : w.sign;
     if (share && !sign) continue;
     if (w.hi > start + eps && !(share && sign > 0)) hi = Math.min(hi, Math.max(start, w.lo));
@@ -34,19 +36,21 @@ function reach(lane: Lane, start: number, edge: Edge, parent?: Span, reverse = f
   return { lane, lo, hi, start, parent };
 }
 
-function findPath(xs: Lane[], ys: Lane[], a: Point, b: Point, edge: Edge, pad: number) {
+function findPath(xs: Lane[], ys: Lane[], a: Point, b: Point, edge: Edge, pad: number, ports: Lane[] = [], offset = 0) {
   const first = reach(ys.find(l => Math.abs(l.at - a.y) < eps)!, a.x + pad, edge);
   const last = reach(ys.find(l => Math.abs(l.at - b.y) < eps)!, b.x - pad, edge, undefined, true);
-  if (first.hi < first.start - eps || last.lo > last.start + eps) return;
-  if (a.y === b.y && first.start <= last.start + eps && first.hi >= last.start - eps) return [a, b];
+  if (last.lo > last.start + eps) return;
+  if (first.start <= last.start + eps && last.lo <= first.start + eps &&
+    (a.y === b.y || (ports.length && Math.abs(Math.abs(b.y - a.y) - offset) < eps))) return [{ x: a.x, y: b.y }, b];
 
-  // Expand whole clear stretches, one bend per round. Stop as soon as a
-  // vertical stretch reaches the target's horizontal approach.
-  const visited = new Map<Lane, Span[]>();
+  // Try the center first at each bend count. Clear the previous edge's search marks.
+  for (const l of xs) l.visited = undefined;
+  for (const l of ys) l.visited = undefined;
   const near = (list: Lane[], v: number) => [...list].sort((a, b) => Math.abs(a.at - v) - Math.abs(b.at - v));
-  // Try the first and second departure lanes in order. Leaving a full lane
-  // between turns lets another line cross the gap in the opposite direction.
-  const departure = near(xs.filter(l => l.at >= first.start - eps && l.at <= first.hi + eps), a.x + 2 * pad);
+  const starts = [first, ...ports.map(l => reach(l, first.start, edge))];
+  const limit = Math.max(...starts.map(s => s.hi));
+  // Leave a full lane between turns for lines going the other way.
+  const departure = near(xs.filter(l => l.at >= first.start - eps && l.at <= limit + eps), a.x + 2 * pad);
   const closest = departure.findIndex(l => Math.abs(l.at - first.start) < eps);
   if (closest > 0) departure.unshift(...departure.splice(closest, 1));
   const arrival = near(xs, b.x - 2 * pad);
@@ -57,30 +61,37 @@ function findPath(xs: Lane[], ys: Lane[], a: Point, b: Point, edge: Edge, pad: n
       w.sign < 0 && Math.abs(l.at - w.at) < eps && Math.abs(w.hi - first.start) < eps));
     rows.unshift(...shared);
   }
-  let wave = [first], vertical = true;
+  let wave = starts, vertical = true;
   while (wave.length) {
     const next: Span[] = [];
     for (const s of wave) {
       const choices = !s.parent ? departure : vertical ? arrival : rows;
-      for (const lane of choices) {
-        const v = lane.at, u = s.lane.at;
-        if (v < s.lo - eps || v > s.hi + eps || (!s.parent && v < s.start - eps)) continue;
-        if (s.parent && v === s.start) continue;
-        const known = visited.get(lane);
-        if (known?.some(r => u >= r.lo - eps && u <= r.hi + eps && (r.start === u ||
-          (r.lo < u - eps && r.hi > u + eps)))) continue;
+      const radius = s.parent?.lane.slack ?? -1;
+      const low = s.parent ? s.lo : s.start;
+      const u = s.lane.at;
+      laneLoop: for (let i = 0; i < choices.length; i++) {
+        const lane = choices[i], v = lane.at;
+        if (v < low - eps || v > s.hi + eps) continue;
+        if (Math.abs(v - s.start) <= radius) continue;
+        const known = lane.visited;
+        if (known) for (let j = known.length - 1; j >= 0; j--) {
+          const r = known[j];
+          if (r.start === u || (r.lo < u - eps && r.hi > u + eps)) continue laneLoop;
+        }
         const r = reach(lane, u, edge, s);
-        if (vertical && v >= last.lo - eps && v <= last.start + eps && b.y >= r.lo - eps && b.y <= r.hi + eps && b.y !== u) {
+        if (s.lane.slack && (r.lo > u - s.lane.slack || r.hi < u + s.lane.slack)) continue;
+        if (vertical && v >= last.lo - eps && v <= last.start + eps &&
+          b.y >= r.lo - eps && b.y <= r.hi + eps && Math.abs(b.y - u) > s.lane.slack) {
           const path = [b, { x: v, y: b.y }];
           let upright = true;
           for (let part: Span | undefined = r; part?.parent; part = part.parent) {
             path.push(upright ? { x: part.lane.at, y: part.start } : { x: part.start, y: part.lane.at });
             upright = !upright;
           }
-          return [...path, a].reverse();
+          return [...path, { x: a.x, y: path[path.length - 1].y }].reverse();
         }
         if (known) known.push(r);
-        else visited.set(lane, [r]);
+        else lane.visited = [r];
         if (r.hi > r.lo) next.push(r);
       }
     }
@@ -89,11 +100,12 @@ function findPath(xs: Lane[], ys: Lane[], a: Point, b: Point, edge: Edge, pad: n
   }
 }
 
-function grid(cards: readonly Card[], w: number, h: number, gap: number, reserve = true) {
+function grid(cards: readonly Card[], w: number, h: number, gap: number, extra: Lane[] = [], reserve = true) {
   const offsets = [1, 2, 3, 4];
   const around = (v: number, size: number) => offsets.flatMap(k => [v - k * gap, v + size + k * gap]);
   const xs = lanes(cards.flatMap(p => around(p.x, w)));
   const ys = lanes(cards.flatMap(p => [p.y + h / 2, ...around(p.y, h)]));
+  const rows = ys.concat(extra);
   for (const p of cards) {
     // Keep a vertical exit and entry beside each port for later lines.
     if (reserve) for (const l of xs) {
@@ -105,10 +117,10 @@ function grid(cards: readonly Card[], w: number, h: number, gap: number, reserve
     }
     for (const l of xs) if (l.at > p.x - gap + eps && l.at < p.x + w + gap - eps)
       l.blocks.push({ lo: p.y - gap, hi: p.y + h + gap });
-    for (const l of ys) if (l.at > p.y - gap + eps && l.at < p.y + h + gap - eps)
+    for (const l of rows) if (l.at > p.y - gap - l.slack + eps && l.at < p.y + h + gap + l.slack - eps)
       l.blocks.push({ lo: p.x - gap, hi: p.x + w + gap });
   }
-  return { xs, ys };
+  return { xs, ys, rows };
 }
 
 export function lineRoutes(cards: readonly Card[], size: { width: number; height: number }, zoom: number,
@@ -134,13 +146,26 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
   }
   const gap = 8 / floor, w = screenW / floor, h = screenH / floor;
   const dx = (width - w) / 2, dy = (height - h) / 2;
-  const { xs, ys } = grid(cards, w, h, gap);
+  // Only the departure and first bend move relative to the center as zoom
+  // changes. Reserve the whole range swept by their fixed 20 px offset.
+  const portOffset = 20 / zoom;
+  const slack = (20 / floor - 20) / 2, shift = 20 + slack;
+  const ports = new Map<string, Lane[]>();
+  for (const [id, outgoing] of Map.groupBy(edges, e => e.source)) {
+    const card = nodes.get(id);
+    if (!card || screenH < 56 || outgoing.length < 2 || outgoing.filter(e => nodes.has(e.target)).length < 2) continue;
+    const center = card.y + h / 2;
+    ports.set(id, lanes([center - shift, center + shift]).map(l => ({ ...l, slack })));
+  }
+  const { xs, ys, rows } = grid(cards, w, h, gap, [...ports.values()].flat());
   const centers = new Map(cards.map(c => [c.y + h / 2, c.y + height / 2]));
   const horizontal = new Map<number, Wire[]>(), vertical = new Map<number, Wire[]>();
   const sorted = [...edges].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   function save(edge: Edge, route: Route) {
     routes.set(edge.id, route);
     const { points } = route;
+    const offset = points.length > 2 ? Math.sign(points[0].y - (nodes.get(edge.source)!.y + height / 2)) : 0;
+    const portY = offset && points[0].y - dy + offset * (shift - portOffset);
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1], q = points[i], flat = p.y === q.y;
       const a = flat ? p.x : p.y, b = flat ? q.x : q.y;
@@ -151,8 +176,15 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       if (group) group.push(wire);
       else groups.set(at, [wire]);
       const shift = flat ? dx : dy;
-      const occupied = { ...wire, lo: wire.lo - shift, hi: wire.hi - shift, at: at - (flat ? dy : dx) };
-      for (const lane of flat ? ys : xs) if (Math.abs(lane.at - occupied.at) < gap - eps) lane.wires.push(occupied);
+      const margin = offset && i === 1 ? slack : 0;
+      const occupied = { ...wire, lo: wire.lo - shift, hi: wire.hi - shift, at: at - (flat ? dy : dx), slack: margin };
+      if (offset && i === 1) occupied.at = portY;
+      if (offset && i === 2) {
+        occupied.lo = Math.min(occupied.lo, portY - slack);
+        occupied.hi = Math.max(occupied.hi, portY + slack);
+      }
+      for (const lane of flat ? rows : xs)
+        if (Math.abs(lane.at - occupied.at) < gap + lane.slack + margin - eps) lane.wires.push(occupied);
     }
   }
   for (const edge of sorted) {
@@ -160,7 +192,9 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
     if (!old?.points.length) continue;
     const a = nodes.get(edge.source), b = nodes.get(edge.target);
     const start = old.points[0], end = old.points[old.points.length - 1];
-    if (!a || !b || start.x !== a.x + width || start.y !== a.y + height / 2 || end.x !== b.x || end.y !== b.y + height / 2) continue;
+    if (!a || !b || start.x !== a.x + width || end.x !== b.x || end.y !== b.y + height / 2) continue;
+    const offset = Math.abs(start.y - (a.y + height / 2));
+    if (offset && (!ports.has(a.id) || Math.abs(offset - portOffset) > eps)) continue;
     if (old.points.slice(1).every((q, i) => {
       const p = old.points[i], d = 8 / zoom - eps;
       return cards.every(c => (i === 0 && c === a) || (i === old.points.length - 2 && c === b) ||
@@ -176,9 +210,10 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       continue;
     }
     const start = { x: a.x + width, y: a.y + height / 2 }, end = { x: b.x, y: b.y + height / 2 };
-    const search = (x: Lane[], y: Lane[]) => findPath(x, y,
-      { x: a.x + w, y: a.y + h / 2 }, { x: b.x, y: b.y + h / 2 }, edge, gap);
-    let path = search(xs, ys);
+    const search = (x: Lane[], y: Lane[], exits?: Lane[]) => findPath(x, y,
+      { x: a.x + w, y: a.y + h / 2 }, { x: b.x, y: b.y + h / 2 }, edge, gap, exits, portOffset);
+    const exits = ports.get(a.id);
+    let path = search(xs, ys, exits && b.y > a.y ? [...exits].reverse() : exits);
     const constrained = !path;
     if (!path) {
       const clear = (l: Lane) => ({ ...l, wires: [] });
@@ -186,13 +221,16 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
     }
     if (path) {
       const points = path.map(p => ({ x: p.x + dx, y: centers.get(p.y) ?? p.y + dy }));
+      const delta = path[0].y - (a.y + h / 2);
+      if (Math.abs(delta) > eps) start.y = points.length === 2 ? end.y : start.y + Math.sign(delta) * portOffset;
+      points[1].y = start.y;
       points[0] = start;
       points[points.length - 1] = end;
       save(edge, { points, constrained });
     } else {
       let points;
       for (const pad of [8 / zoom, 1, 0.000001]) {
-        const fallback = grid(cards, width, height, pad, false);
+        const fallback = grid(cards, width, height, pad, [], false);
         points = findPath(fallback.xs, fallback.ys, start, end, edge, pad);
         if (points) break;
       }
