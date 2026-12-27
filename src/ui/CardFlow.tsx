@@ -46,7 +46,7 @@ function GaugeHint() {
 type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[] };
 
 export function createDisplayNodes(results: ReturnType<typeof useTraffic>["cards"]) {
-  const labels = new Map<string, Pick<FlowNode, "data" | "ariaLabel">>();
+  const labels = new WeakMap<FlowNode["data"], string>();
   const displayed = new WeakMap<FlowNode, FlowNode>();
   return (nodes: FlowNode[], zoom: number) => {
     const { width: w, height: h } = cardSize(zoom);
@@ -55,9 +55,11 @@ export function createDisplayNodes(results: ReturnType<typeof useTraffic>["cards
     return nodes.map(node => {
       const cached = displayed.get(node);
       if (cached?.width === width && cached.height === height) return cached;
-      const last = labels.get(node.id);
-      const ariaLabel = last?.data === node.data ? last.ariaLabel : cardDescription(node.data, results.get(node.id));
-      labels.set(node.id, { data: node.data, ariaLabel });
+      let ariaLabel = labels.get(node.data);
+      if (ariaLabel === undefined) {
+        ariaLabel = cardDescription(node.data, results.get(node.id));
+        labels.set(node.data, ariaLabel);
+      }
       const card = { ...node, width, height, measured, ariaLabel };
       displayed.set(node, card);
       return card;

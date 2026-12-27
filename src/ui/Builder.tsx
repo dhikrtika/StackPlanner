@@ -24,7 +24,7 @@ export function Builder({ onShare }: { onShare: ShareProject }) {
     const controller = new AbortController();
     const { signal } = controller;
     window.addEventListener("blur", flushDrag, { signal });
-    for (const event of ["pagehide", "pointercancel", "touchcancel"]) window.addEventListener(event, flushDrag, { signal });
+    for (const event of ["pagehide", "pointercancel"]) window.addEventListener(event, flushDrag, { signal });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushDrag();
     }, { signal });

@@ -122,6 +122,7 @@ function nextClickPosition(nodes: FlowNode[]): XYPosition {
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {
   let lastSaved: string | null = null;
   let saveBlocked = false;
+  let retrySave = false;
 
   const store = createStore<CanvasState>()((set, get) => {
     return {
@@ -250,13 +251,16 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
   });
 
   store.subscribe((state, prev) => {
+    const retryNow = retrySave && !state.nodes.some(n => n.dragging);
     // A release can change only the dragging flag. Keyboard moves also arrive with dragging false.
-    if (prev.isHydrated && sameInputs(state, prev) && state.nodes.every((n, i) =>
+    if (!retryNow && prev.isHydrated && sameInputs(state, prev) && state.nodes.every((n, i) =>
       n.dragging || (!prev.nodes[i].dragging && n.position === prev.nodes[i].position))) return;
     save(state);
   });
   function save(state: CanvasState) {
     if (!storage || saveBlocked || !state.isHydrated) return;
+    // Publishing a failure notice also notifies this subscriber. Retry on the next change after it.
+    retrySave = false;
     const text = serializeProject(flowToProject(state));
     if (text === lastSaved) return;
     // Another tab may have written a newer or unbacked canvas since hydration.
@@ -273,6 +277,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       lastSaved = text;
     } else {
       store.setState({ notice: "save-failed" });
+      retrySave = true;
     }
   }
 
