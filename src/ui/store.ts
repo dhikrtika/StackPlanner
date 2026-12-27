@@ -64,7 +64,7 @@ function recoverySlot(storage: StorageLike, text: string): string | null {
 function backUp(storage: StorageLike, saved: string) {
   const previous = storage.getItem(STORAGE_KEYS.backup);
   if (previous === saved || (isBroken(saved) && recoverySlot(storage, saved) === null)) return;
-  // Older versions also left damaged canvases in the ordinary backup.
+  // Preserve any damaged canvas before replacing the ordinary backup.
   if (previous !== null && isBroken(previous)) {
     const key = recoverySlot(storage, previous);
     if (key !== null) storage.setItem(key, previous);
