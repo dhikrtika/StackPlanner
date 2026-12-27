@@ -1,7 +1,7 @@
 type Point = { x: number; y: number };
 type Card = Point & { id: string };
 type Edge = { id: string; source: string; target: string };
-type Route = { points: Point[]; constrained: boolean };
+type Route = { points: Point[]; constrained: boolean; clearance?: number };
 type Join = { from: Point; to: Point; ids: string[] };
 type Layout = { routes: Map<string, Route>; joins: Join[] };
 type Interval = { lo: number; hi: number };
@@ -123,17 +123,21 @@ function grid(cards: readonly Card[], w: number, h: number, gap: number, extra: 
   return { xs, ys, rows };
 }
 
-export function routingFloor(cards: readonly Point[], screenW: number, screenH: number, zoom: number) {
-  let floor = zoom < 0.65 ? 0.56 : 0.65;
-  // Closely spaced older designs can require a higher minimum zoom.
-  for (let i = 0; i < cards.length && floor < zoom; i++) {
-    for (let j = 0; j < i; j++) {
-      const x = Math.abs(cards[i].x - cards[j].x), y = Math.abs(cards[i].y - cards[j].y);
-      const required = Math.min((screenW + 16) / x, (screenH + 16) / y);
-      floor = Math.min(zoom, Math.max(floor, required));
+// Share obstacle grids between lines that cannot use the normal lanes.
+export function fallbackRouter(cards: readonly Card[], width: number, height: number, zoom: number) {
+  const grids = new Map<number, ReturnType<typeof grid>>();
+  return (start: Point, end: Point, edge: Edge): Route => {
+    for (const pad of [8 / zoom, 3 / zoom, 1, 0.000001]) {
+      let lanes = grids.get(pad);
+      if (!lanes) {
+        lanes = grid(cards, width, height, pad, [], false);
+        grids.set(pad, lanes);
+      }
+      const points = findPath(lanes.xs, lanes.ys, start, end, edge, pad);
+      if (points) return { points, constrained: pad < 8 / zoom, clearance: pad };
     }
-  }
-  return floor;
+    return { points: [], constrained: true };
+  };
 }
 
 export function lineRoutes(cards: readonly Card[], size: { width: number; height: number }, zoom: number,
@@ -148,7 +152,7 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
   // At higher zoom only the port stubs extend into the space vacated by the card.
   const screenW = Math.round(width * zoom * 1e8) / 1e8;
   const screenH = Math.round(height * zoom * 1e8) / 1e8;
-  const floor = routingFloor(cards, screenW, screenH, zoom);
+  const floor = zoom < 0.65 ? 0.56 : 0.65;
   const gap = 8 / floor, w = screenW / floor, h = screenH / floor;
   const dx = (width - w) / 2, dy = (height - h) / 2;
   // Only the departure and first bend move relative to the center as zoom
@@ -163,6 +167,7 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
     ports.set(id, lanes([center - shift, center + shift]).map(l => ({ ...l, slack })));
   }
   const { xs, ys, rows } = grid(cards, w, h, gap, [...ports.values()].flat());
+  const fallback = fallbackRouter(cards, width, height, zoom);
   const centers = new Map(cards.map(c => [c.y + h / 2, c.y + height / 2]));
   const horizontal = new Map<number, Wire[]>(), vertical = new Map<number, Wire[]>();
   const sorted = [...edges].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -233,13 +238,9 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       points[points.length - 1] = end;
       save(edge, { points, constrained });
     } else {
-      let points;
-      for (const pad of [8 / zoom, 1, 0.000001]) {
-        const fallback = grid(cards, width, height, pad, [], false);
-        points = findPath(fallback.xs, fallback.ys, start, end, edge, pad);
-        if (points) break;
-      }
-      save(edge, { points: points ?? [], constrained: true });
+      // An exact-size route still has full clearance if no other wires were bypassed.
+      const retry = fallback(start, end, edge);
+      save(edge, { ...retry, constrained: retry.constrained || routes.size > 0 });
     }
   }
 

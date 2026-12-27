@@ -16,17 +16,17 @@ import { cardDescription, nodeTypes } from "./nodes/ShapeNode";
 
 const LineContext = createContext<Map<string, LineGeometry>>(new Map());
 
-const Line = memo(function Line({ id, points, arrow, zoom }: LineGeometry & { id: string }) {
+const Line = memo(function Line({ id, points, arrow, zoom, clearance }: LineGeometry & { id: string }) {
   const { x, y } = points[points.length - 1];
   const length = 7 / zoom + 0.7, half = 0.72 * length;
   return (
     <>
-      <BaseEdge id={id} path={roundedPath(points, zoom)} style={{ strokeWidth: 1 }} />
+      <BaseEdge id={id} path={roundedPath(points, zoom, clearance)} style={{ strokeWidth: 1 }} />
       {arrow && <polygon points={`${x},${y} ${x - length},${y - half} ${x - length},${y + half}`}
         fill="var(--xy-edge-stroke)" />}
     </>
   );
-}, (a, b) => a.id === b.id && a.arrow === b.arrow && a.zoom === b.zoom &&
+}, (a, b) => a.id === b.id && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
   (a.points === b.points || (a.points.length === b.points.length &&
     a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y))));
 

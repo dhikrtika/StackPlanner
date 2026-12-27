@@ -105,3 +105,32 @@ for (const sample of [nineParts, twentyParts]) {
     });
   }
 }
+
+test("tight turns stay outside a card even when a full-sized arc would clip its corner", () => {
+  const zoom = 0.6;
+  const nodes = nineParts.nodes.map(({ id, x, y }) => ({
+    id, type: "card" as const, position: { x, y }, data: { ...source, componentKind: source.kind },
+  }));
+  nodes[0].position = { x: 117, y: 156 + 2 / 3 };
+  const line = createRouting()(nodes, nineParts.edges, zoom).lines.get("frontend-gateway")!;
+  const path = roundedPath(line.points, zoom, line.clearance);
+  const radii = Array.from(path.matchAll(/A([\d.]+)/g), match => Number(match[1]));
+  expect(radii.length).toBeGreaterThan(0);
+  expect(Math.max(...radii) * (1 - Math.SQRT1_2)).toBeLessThanOrEqual(1);
+});
+
+test("older close columns connect at the current zoom even when their base cards overlap", () => {
+  const nodes = [0, 250, 500].map(x => ({
+    id: String(x), type: "card" as const, position: { x, y: 0 }, data: { ...source, componentKind: source.kind },
+  }));
+  const edges = [{ id: "a", source: "0", target: "250" }, { id: "b", source: "250", target: "500" }];
+  for (const zoom of [0.8, 1]) {
+    const { lines } = createRouting()(nodes, edges, zoom);
+    for (const { id, source, target } of edges) {
+      const line = lines.get(id)!;
+      expect(line.points[0].x).toBe(Number(source) + 188 / zoom);
+      expect(line.points[line.points.length - 1].x).toBe(Number(target));
+      expect(nodes.some(n => intersects(line, n.position))).toBe(false);
+    }
+  }
+});
