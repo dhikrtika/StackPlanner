@@ -13,7 +13,8 @@ const banned = {
 };
 
 function violations(source: string, globals = false) {
-  const found = Object.entries(banned).filter(([name, pattern]) => pattern.test(name === "blur" ? source.replace(/\.blur\(\)/g, "") : source)).map(([name]) => name);
+  const styles = source.replace(/\.blur\(\)|window\.addEventListener\("blur",/g, "");
+  const found = Object.entries(banned).filter(([name, pattern]) => pattern.test(name === "blur" ? styles : source)).map(([name]) => name);
   if (!globals && /#[\da-f]{3,8}\b/i.test(source)) found.push("hex");
   const sizes = /(?:text-\[|font-?size["']?\s*[:=]\s*[{ "'\x60]*)([\d.]+)(rem|em|px)?/gi;
   for (const [, size, unit] of source.matchAll(sizes)) {
@@ -47,6 +48,9 @@ test("style guard catches regressions while allowing theme colors and transparen
     for (const sample of samples) expect(violations(sample), sample).toContain(issue);
   }
   expect(violations("event.currentTarget.blur()")).toEqual([]);
+  const listener = 'window.addEventListener("blur", save)';
+  expect(violations(listener)).toEqual([]);
+  expect(violations(listener + '; el.style.filter = "blur(4px)"')).toContain("blur");
   expect(violations("bg-surface border-transparent text-surface rounded rounded-xs rounded-full text-[12px] font-size: .75rem")).toEqual([]);
 });
 
