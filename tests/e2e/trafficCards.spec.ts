@@ -1065,12 +1065,34 @@ test("three units show a clean speed limit throughout the canvas", async ({ page
   await expect(page.getByTestId("inspector")).toContainText("333.3 of 3.3 requests per second");
 });
 
+test("the slider handle can be dragged from its centre after keyboard input", async ({ page }) => {
+  await open(page, nineParts);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const slider = bar.getByRole("slider");
+  await bar.getByLabel("Reads").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toBeFocused();
+  const value = await slider.inputValue();
+  const ring = await checkSliderRing(page);
+  const x = (ring.left + ring.right) / 2;
+  const y = (ring.top + ring.bottom) / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 80, y, { steps: 5 });
+  await page.mouse.up();
+  expect(await slider.inputValue()).not.toBe(value);
+  await expect(slider).toBeFocused();
+});
+
 test("rate spacing changes move the row back beside the icon when it fits", async ({ page }) => {
   await open(page, nineParts);
   const row = status(page, "sql");
   const name = node(page, "sql").locator('[data-row="name"]');
   const offset = async () => (await name.boundingBox())!.x - (await row.boundingBox())!.x;
   await expect(row).toHaveText("83% 417/s");
+  const sample = row.locator(":scope > span:last-child > span:last-child");
+  expect(await sample.evaluate(el => getComputedStyle(el, "::before").visibility)).toBe("hidden");
   await page.evaluate(() => document.fonts.ready);
   expect(await offset()).toBe(0);
   await row.locator(":scope > span").first().evaluate(el => el.style.letterSpacing = "1px");
