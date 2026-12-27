@@ -1,8 +1,9 @@
 import { EdgeChangeset, NodeChangeset } from "@xyflow/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { serializeProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import type { Project } from "@/shared/types";
+import * as mapping from "@/ui/flowMapping";
 import { createCanvasStore, queueImport, type StorageLike } from "@/ui/store";
 import { defaults, full, kinds, looks, oldAtSize, v1, v2 } from "../canvases";
 
@@ -829,5 +830,178 @@ describe("editing version 3", () => {
     expect(savedProject(storage).nodes.map((n) => n.kind)).toEqual(
       kinds.map((k) => k === "serverless" ? "server" : k === "nosql" ? "sql" : k),
     );
+  });
+});
+
+describe("drag saves", () => {
+  function setup() {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    const reads = vi.spyOn(storage, "getItem");
+    const writes = vi.spyOn(storage, "setItem");
+    function move(x: number, dragging = true, ids = ["a"]) {
+      state.onNodesChange(new NodeChangeset(ids.map(id => ({
+        type: "position", id, position: { x, y: id === "a" ? 0 : 100 }, dragging,
+      }))));
+    }
+    return { storage, store, state, reads, writes, move };
+  }
+
+  it("defers only the drag, including multi-selection, until the final position", () => {
+    const { storage, state, reads, writes, move } = setup();
+    move(15, true, ["a", "b"]);
+    state.selectNode("a");
+    state.onEdgesChange(new EdgeChangeset([{ type: "select", id: "e", selected: true }]));
+    state.onNodesChange(new NodeChangeset([{ type: "dimensions", id: "b", dimensions: { width: 188, height: 77 } }]));
+    move(22, true, ["a", "b"]);
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    move(23, false, ["a", "b"]);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(savedProject(storage).nodes.map(n => [n.x, n.y])).toEqual([[23, 0], [23, 100]]);
+  });
+
+  it("retries a failed service save on each selection, then skips unchanged inputs again", () => {
+    const { storage, state, writes, store } = setup();
+    storage.refuse.setItem = STORAGE_KEYS.project;
+    state.setService("a", "vercel");
+    expect(store.getState().notice).toBe("save-failed");
+    expect(writes).toHaveBeenCalledTimes(1);
+    state.selectNode("a");
+    expect(writes).toHaveBeenCalledTimes(2);
+    delete storage.refuse.setItem;
+    state.selectNode("b");
+    expect(writes).toHaveBeenCalledTimes(3);
+    expect(savedProject(storage).nodes[0].service).toBe("vercel");
+    using conversions = vi.spyOn(mapping, "flowToProject");
+    state.selectNode("a");
+    expect(conversions).not.toHaveBeenCalled();
+    expect(writes).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a failed release on measurement even after the notice is dismissed", () => {
+    const { storage, state, move, writes } = setup();
+    move(21);
+    storage.refuse.setItem = STORAGE_KEYS.project;
+    move(21, false);
+    expect(savedProject(storage).nodes[0].x).toBe(0);
+    state.dismissNotice();
+    expect(writes).toHaveBeenCalledTimes(2);
+    delete storage.refuse.setItem;
+    state.onNodesChange(new NodeChangeset([{ type: "dimensions", id: "b", dimensions: { width: 188, height: 77 } }]));
+    expect(savedProject(storage).nodes[0].x).toBe(21);
+    expect(writes).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits for a flush during a new drag and rechecks the other tab on retry", () => {
+    const { storage, store, state, move, writes } = setup();
+    storage.refuse.setItem = STORAGE_KEYS.project;
+    state.setPlan("a", "paid");
+    delete storage.refuse.setItem;
+    move(10);
+    move(12);
+    expect(writes).toHaveBeenCalledTimes(1);
+    storage.data.set(STORAGE_KEYS.project, '{"version":4}');
+    state.flushDrag();
+    expect(store.getState().notice).toBe("newer");
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(storage.data.get(STORAGE_KEYS.project)).toBe('{"version":4}');
+  });
+
+  it("saves other edits immediately even between moves of the same drag", () => {
+    const { storage, state, writes, move } = setup();
+    const edits = [
+      () => state.setService("a", "vercel"),
+      () => state.setPlan("a", "paid"),
+      () => state.setTargets({ maxCost: 45 }),
+      () => state.setWorkload({ dau: 15 }),
+      () => state.onEdgesChange(new EdgeChangeset([{ type: "remove", id: "e" }])),
+      () => state.onConnect({ source: "a", target: "b", sourceHandle: null, targetHandle: null }),
+      () => move(77, false, ["b"]),
+      () => state.addNode("database"),
+      () => state.onNodesChange(new NodeChangeset([{ type: "remove", id: "a" }])),
+    ];
+    edits.forEach((edit, i) => {
+      move(i + 1);
+      expect(writes).toHaveBeenCalledTimes(i);
+      edit();
+      expect(writes).toHaveBeenCalledTimes(i + 1);
+      const project = savedProject(storage);
+      if (i < edits.length - 1) expect(project.nodes[0].x).toBe(i + 1);
+      if (i === 4) expect(project.edges).toHaveLength(0);
+      if (i === 7) expect(project).toMatchObject({
+        nodes: [{ service: "vercel", plan: "paid" }, { x: 77 }, { kind: "sql" }],
+        edges: [{ source: "a", target: "b" }], targets: { maxCost: 45 }, workload: { dau: 15 },
+      });
+    });
+    expect(savedProject(storage).nodes.map(n => n.kind)).toEqual(["server", "sql"]);
+  });
+
+  it.each([v2, "{broken", '{"version":4}'])("checks other tabs again at release (%#)", text => {
+    const { storage, store, move } = setup();
+    move(12);
+    storage.data.set(STORAGE_KEYS.project, text);
+    move(12, false);
+    expect(storage.data.get(STORAGE_KEYS.project)).toBe(text);
+    expect(store.getState().notice).toBe(text === '{"version":4}' ? "newer" : "save-failed");
+  });
+
+  it.each(["getItem", "setItem"] as const)("reports refused %s at release", method => {
+    const { storage, store, move } = setup();
+    const before = storage.data.get(STORAGE_KEYS.project);
+    expect(savedProject(storage)).toEqual(saved);
+    move(12);
+    storage.refuse[method] = STORAGE_KEYS.project;
+    move(12, false);
+    expect(store.getState().notice).toBe("save-failed");
+    expect(storage.data.get(STORAGE_KEYS.project)).toBe(before);
+  });
+
+  it("retries a refused release read on selection and keeps the move and service on reload", () => {
+    const { storage, store, state, move, reads, writes } = setup();
+    move(60, false);
+    writes.mockClear();
+    move(160);
+    reads.mockImplementationOnce(() => { throw new Error("Read refused"); });
+    move(160, false);
+    expect(store.getState().notice).toBe("save-failed");
+    expect(writes).not.toHaveBeenCalled();
+    expect(savedProject(storage).nodes[0].x).toBe(60);
+    state.selectNode("b");
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(savedProject(storage).nodes[0].x).toBe(160);
+    state.selectNode("a");
+    state.setService("a", "vercel");
+    const reloaded = createCanvasStore(storage);
+    reloaded.getState().hydrate();
+    expect(reloaded.getState().nodes[0]).toMatchObject({ id: "a", position: { x: 160 }, data: { service: "vercel" } });
+  });
+
+  it("protects a newer canvas from another tab on retry after a refused release read", () => {
+    const { storage, store, state, move, reads, writes } = setup();
+    move(160);
+    reads.mockImplementationOnce(() => { throw new Error("Read refused"); });
+    move(160, false);
+    expect(store.getState().notice).toBe("save-failed");
+    expect(writes).not.toHaveBeenCalled();
+    storage.data.set(STORAGE_KEYS.project, '{"version":4}');
+    state.selectNode("b");
+    expect(store.getState().notice).toBe("newer");
+    state.setService("a", "vercel");
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage.data.get(STORAGE_KEYS.project)).toBe('{"version":4}');
+  });
+
+  it("backs up the latest move before importing and never replays it", () => {
+    const { storage, state, move } = setup();
+    move(12);
+    expect(queueImport(shared, storage)).toBe(true);
+    state.hydrate();
+    expect(JSON.parse(storage.data.get(STORAGE_KEYS.backup)!).nodes[0].x).toBe(12);
+    move(12, false);
+    expect(savedProject(storage)).toEqual(shared);
   });
 });

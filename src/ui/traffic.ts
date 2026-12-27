@@ -6,7 +6,7 @@ import { findService, type Status } from "@/core/costEngine";
 import { formatAmount, formatCount, formatShortCount } from "@/core/format";
 import { computeTrafficProject } from "@/core/trafficProject";
 import type { Project } from "@/shared/types";
-import { flowToProject, type FlowProject } from "./flowMapping";
+import { flowToProject, sameInputs, type FlowProject } from "./flowMapping";
 import { useCanvas } from "./storeContext";
 
 export function rateLabel(rate: number) {
@@ -88,7 +88,20 @@ export function useTraffic() {
   return useContext(TrafficContext)!;
 }
 
+export function createTrafficSelector() {
+  let previous: FlowProject | undefined;
+  let key: string, traffic: Traffic;
+  return (flow: FlowProject) => {
+    if (!previous || !sameInputs(flow, previous)) {
+      const next = trafficKey(flow);
+      if (key !== next) traffic = cardTraffic(JSON.parse(next));
+      key = next;
+      previous = flow;
+    }
+    return traffic;
+  };
+}
+
 export function useCanvasTraffic() {
-  const key = useCanvas(trafficKey);
-  return useMemo(() => cardTraffic(JSON.parse(key)), [key]);
+  return useCanvas(useMemo(() => createTrafficSelector(), []));
 }

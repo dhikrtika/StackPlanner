@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseProject, validateProject } from "@/core/project";
 import type { Project } from "@/shared/types";
 import { defaults } from "../canvases";
-import { flowToProject, projectToFlow, type FlowNode } from "@/ui/flowMapping";
+import { flowToProject, projectToFlow, sameInputs, type FlowNode, type FlowEdge } from "@/ui/flowMapping";
 import { cardTraffic, trafficKey } from "@/ui/traffic";
 
 const project: Project = {
@@ -13,6 +13,33 @@ const project: Project = {
   ],
   edges: [{ id: "e", source: "a", target: "b" }],
 };
+
+describe("sameInputs", () => {
+  const flow = projectToFlow(project);
+  const node = (patch: Partial<FlowNode>) => ({ nodes: [{ ...flow.nodes[0], ...patch }, flow.nodes[1]] });
+  const edge = (patch: Partial<FlowEdge>) => ({ edges: [{ ...flow.edges[0], ...patch }] });
+  it.each([
+    ["node id", node({ id: "c" }), false],
+    ["node data", node({ data: { ...flow.nodes[0].data } }), false],
+    ["node count", { nodes: flow.nodes.slice(0, 1) }, false],
+    ["line id", edge({ id: "f" }), false],
+    ["savedId", edge({ savedId: "original" }), false],
+    ["line data", edge({ data: { ...flow.edges[0].data } }), false],
+    ["source", edge({ source: "c" }), false],
+    ["target", edge({ target: "c" }), false],
+    ["line count", { edges: flow.edges.slice(1) }, false],
+    ["workload", { workload: { ...flow.workload } }, false],
+    ["targets", { targets: { ...flow.targets } }, false],
+    ["name", { name: "Other" }, false],
+    ["node selection", node({ selected: true }), true],
+    ["line selection", edge({ selected: true }), true],
+    ["position", node({ position: { x: 25, y: 30 } }), true],
+    ["measurement", node({ measured: { width: 188, height: 77 } }), true],
+    ["dragging", node({ dragging: true }), true],
+  ] as const)("%s alone", (_, patch, expected) => {
+    expect(sameInputs({ ...flow, ...patch }, flow)).toBe(expected);
+  });
+});
 
 describe("React Flow mapping", () => {
   it("round-trips a project", () => {
