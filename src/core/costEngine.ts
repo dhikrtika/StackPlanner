@@ -244,10 +244,10 @@ export function computeNode(node: NodeInput, workload: Workload, catalog: Catalo
   const status = statusFor(percent);
 
   const pricedAsPaid = plan === "paid" || status === "over";
-  const usageCost = pricedAsPaid ? meters.reduce((sum, m) => sum + m.paidCost, 0) : 0;
+  const usageCost = meters.reduce((sum, m) => sum + m.paidCost, 0);
   const credit = service.paidPlan.credit ?? 0;
   const charged = overage(usageCost, credit);
-  const creditUsed = charged > 0 ? credit : usageCost;
+  const creditUsed = !pricedAsPaid ? 0 : charged > 0 ? credit : usageCost;
   const cost = pricedAsPaid ? service.paidPlan.basePrice + charged : 0;
 
   // Usage is linear in DAU, so the breaking point is the limit divided by usage per single user.

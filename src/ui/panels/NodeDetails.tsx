@@ -185,7 +185,7 @@ function Formula({ result }: { result: CardTraffic }) {
               .map((m) => (
                 <Row key={m.id} label={`${m.label} usage`} value={<Cost amount={m.paidCost} />} />
               ))}
-            {!!service.paidPlan.credit && <Row label="Included usage credit" value={<>−<Cost amount={creditUsed} exact /></>} />}
+            {!!service.paidPlan.credit && <Row label="Included usage credit" value={<>−<Cost amount={creditUsed} /></>} />}
           </>
         )}
         <Row label={units > 1 ? <>{units} units × <Cost amount={unitPrice} exact /></> : "Per month"} value={<Cost amount={value} />} strong />

@@ -19,7 +19,7 @@ function Details({ card }: { card: CardTraffic }) {
   return (
     <>
       <div>{usage}</div>
-      <div>Receives {rateWords(flow.peak.total)} at peak.</div>
+      <div>Receives {rateWords(flow.peak.total, speed.capacity)} at peak.</div>
       {breaksAt !== null && <div>{first ? "Runs out first," : "Runs out"} {breakingPoint(breaksAt)}</div>}
       {!!speed.backlog && speed.status !== "over" && <div>Falls behind at peak, the queue holds the rest.</div>}
     </>

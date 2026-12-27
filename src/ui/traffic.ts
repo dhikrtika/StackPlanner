@@ -13,19 +13,34 @@ export function rateLabel(rate: number) {
   return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? formatShortCount(rate) : formatCount(rate)) + "/s";
 }
 
-export function rateWords(rate: number) {
-  if (rate > 0 && rate < 1) return "less than 1 request per second";
-  return capacityWords(Math.round(rate));
+function speedLimit(capacity: number) {
+  return formatAmount(Number(capacity.toPrecision(15)));
+}
+
+const MAX_FRACTION_DIGITS = 100; // Intl.NumberFormat limit
+
+function peakLabel(peak: number, capacity: number | null) {
+  const digits = capacity === null ? 0 : speedLimit(capacity).split(".")[1]?.length ?? 0;
+  if (!digits && peak > 0 && peak < 1) return "<1";
+  const shown = digits > MAX_FRACTION_DIGITS ? formatAmount(peak) : peak.toLocaleString("en-US", { maximumFractionDigits: digits });
+  return peak > 0 && shown === "0" ? "<1" : shown;
+}
+
+function requests(value: string) {
+  return `${value} request${value === "1" ? "" : "s"} per second`;
+}
+
+export function rateWords(rate: number, capacity: number | null = null) {
+  const shown = peakLabel(rate, capacity);
+  return shown === "<1" ? "less than 1 request per second" : requests(shown);
 }
 
 export function peakComparison(peak: number, capacity: number) {
-  const digits = formatAmount(capacity).split(".")[1]?.length ?? 0;
-  const shown = peak > 0 && peak < 1 ? "<1" : peak.toLocaleString("en-US", { maximumFractionDigits: Math.min(digits, 17) });
-  return `${shown} of ${capacityWords(capacity)}`;
+  return `${peakLabel(peak, capacity)} of ${capacityWords(capacity)}`;
 }
 
 export function capacityWords(rate: number) {
-  return `${formatAmount(rate)} request${rate === 1 ? "" : "s"} per second`;
+  return requests(speedLimit(rate));
 }
 
 // React Flow also updates nodes on selection, measurement and every drag frame.

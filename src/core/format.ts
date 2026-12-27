@@ -13,8 +13,7 @@ export function formatUSD(amount: number): string {
   if (!Number.isFinite(amount) || amount < 0) {
     throw new RangeError(`Cost must be a non-negative finite number, got ${amount}`);
   }
-  const shown = usd.format(amount);
-  return amount > 0 && shown === "$0.00" ? "<$0.01" : shown;
+  return amount > 0 && amount < 0.01 ? "<$0.01" : usd.format(amount);
 }
 
 const compactUsd = new Intl.NumberFormat("en-US", {
@@ -101,7 +100,7 @@ export function formatComparison(unit: "$" | "%", value: number | null, limit: n
     const target = !short || max === null ? exact : money ? shortDollars(max) : max + "%";
     if (value === null) return { target, result: "", title };
     if (money && value > 0 && value < 0.01) {
-      return value >= 0.005 && limit !== null && limit > 0 && limit < 0.01
+      return limit !== null && limit > 0 && limit < 0.01
         ? { target: exact, result: dollars(value), title }
         : { target, result: "<$0.01", title };
     }
