@@ -57,8 +57,7 @@ it("provides traffic under the drawn line IDs when a shared canvas repeats an ID
   }
 });
 
-// The shared page needs a database, so the browser tests can't open it. React Flow's "light" class is what
-// keeps its zoom buttons light in dark mode; the builder's browser test checks the actual colours.
+// React Flow's "light" class keeps its zoom buttons light in dark mode.
 it("keeps the shared canvas in light mode", () => {
   const html = renderToStaticMarkup(createElement(SharedView, { project: emptyProject() }));
   const canvas = /class="(react-flow(?: [^"]*)?)"/.exec(html)?.[1] ?? "";
