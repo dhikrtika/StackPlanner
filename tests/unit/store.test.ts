@@ -334,6 +334,15 @@ describe("keeping damaged canvases", () => {
     expect([...storage.data.values()]).toContain("{}");
   });
 
+  it("does not archive a newer-version backup as damaged during import", () => {
+    const storage = memoryStorage({ [project]: serializeProject(saved), [backup]: '{"version":99}' });
+    expect(queueImport(shared, storage)).toBe(true);
+    createCanvasStore(storage).getState().hydrate();
+    expect(savedProject(storage)).toEqual(shared);
+    expect(storage.getItem(backup)).toBe(serializeProject(saved));
+    expect(storage.getItem(archive)).toBeNull();
+  });
+
   it.each(["queue", "hydrate", "reset"])("stops %s before replacing a backup when the next slot is full", (step) => {
     const storage = memoryStorage({ [project]: step === "reset" ? "{}" : serializeProject(saved), [backup]: broken, [archive]: "older" });
     if (step === "hydrate") storage.setItem(pendingImport, serializeProject(shared));
