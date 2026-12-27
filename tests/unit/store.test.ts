@@ -959,6 +959,42 @@ describe("drag saves", () => {
     expect(storage.data.get(STORAGE_KEYS.project)).toBe(before);
   });
 
+  it("retries a refused release read on selection and keeps the move and service on reload", () => {
+    const { storage, store, state, move, reads, writes } = setup();
+    move(60, false);
+    writes.mockClear();
+    move(160);
+    reads.mockImplementationOnce(() => { throw new Error("Read refused"); });
+    move(160, false);
+    expect(store.getState().notice).toBe("save-failed");
+    expect(writes).not.toHaveBeenCalled();
+    expect(savedProject(storage).nodes[0].x).toBe(60);
+    state.selectNode("b");
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(savedProject(storage).nodes[0].x).toBe(160);
+    state.selectNode("a");
+    state.setService("a", "vercel");
+    const reloaded = createCanvasStore(storage);
+    reloaded.getState().hydrate();
+    expect(reloaded.getState().nodes[0]).toMatchObject({ id: "a", position: { x: 160 }, data: { service: "vercel" } });
+  });
+
+  it("protects a newer canvas from another tab on retry after a refused release read", () => {
+    const { storage, store, state, move, reads, writes } = setup();
+    move(160);
+    reads.mockImplementationOnce(() => { throw new Error("Read refused"); });
+    move(160, false);
+    expect(store.getState().notice).toBe("save-failed");
+    expect(writes).not.toHaveBeenCalled();
+    storage.data.set(STORAGE_KEYS.project, '{"version":4}');
+    state.selectNode("b");
+    expect(store.getState().notice).toBe("newer");
+    state.setService("a", "vercel");
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage.data.get(STORAGE_KEYS.project)).toBe('{"version":4}');
+  });
+
   it("backs up the latest move before importing and never replays it", () => {
     const { storage, state, move } = setup();
     move(12);
