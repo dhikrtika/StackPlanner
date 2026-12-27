@@ -2,10 +2,9 @@
 
 import "@xyflow/react/dist/style.css";
 import { useReactFlow } from "@xyflow/react";
-import { useMemo, type DragEvent } from "react";
+import type { DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
-import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
 import { useCanvas } from "./storeContext";
 import { useAddNode } from "./useAddNode";
@@ -25,7 +24,6 @@ export function Canvas() {
   const onConnect = useCanvas((s) => s.onConnect);
   const addNode = useAddNode();
   const { screenToFlowPosition } = useReactFlow();
-  const styledEdges = useMemo(() => styleEdges(edges), [edges]);
 
   const onDragOver = (event: DragEvent) => {
     event.preventDefault();
@@ -43,7 +41,7 @@ export function Canvas() {
     <div className="relative h-full w-full" data-testid="canvas">
       <CardFlow
         nodes={nodes}
-        edges={styledEdges}
+        edges={edges}
         nodeDragThreshold={0}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}

@@ -83,6 +83,10 @@ body .react-flow .react-flow__edge.selectable:focus-visible {
   --xy-selection-background-color: transparent;
 }
 
+.react-flow__edge:is(.selected, .selectable:focus) polygon {
+  fill: var(--xy-edge-stroke-selected);
+}
+
 .react-flow .react-flow__controls {
   box-shadow: none;
   @apply rounded border border-control;

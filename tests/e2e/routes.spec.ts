@@ -14,7 +14,7 @@ async function open(page: Page, data: unknown) {
 for (const project of [nineParts, twenty]) {
   for (const shared of [false, true]) {
     test(`${project.nodes.length} parts in ${shared ? "shared view" : "builder"} avoid every card`, async ({ page, request }, info) => {
-      await page.setViewportSize({ width: 1640, height: 940 });
+      await page.setViewportSize({ width: project === twenty ? 2200 : 1640, height: 940 });
       if (shared) {
         const id = "Routes" + String(project.nodes.length).padStart(2, "0");
         expect((await request.put(info.config.metadata.fakeURL + "/fixture",
@@ -71,9 +71,12 @@ for (const project of [nineParts, twenty]) {
   }
 }
 
-const layout = { ...defaults, nodes: [[30, 240], [620, 240], [320, 50], [30, 530], [620, 530]]
-  .map(([x, y], i) => ({ ...source, x, y, id: String(i) })),
-edges: [{ id: "one", source: "0", target: "1" }, { id: "two", source: "3", target: "4" }] };
+const layout = {
+  ...defaults,
+  nodes: [[30, 240], [620, 240], [320, 50], [30, 530], [620, 530]]
+    .map(([x, y], i) => ({ ...source, x, y, id: String(i) })),
+  edges: [{ id: "one", source: "0", target: "1" }, { id: "two", source: "3", target: "4" }],
+};
 
 test("a temporary obstacle detours only the blocked path until it clears mid-drag", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
@@ -119,12 +122,18 @@ test("keyboard movement restores the path and group dragging redraws only affect
   const before = await first.getAttribute("d");
   await card(2).focus();
   await page.keyboard.press("Enter");
-  for (let i = 0; i < 19; i++) await page.keyboard.press("Shift+ArrowDown");
+  for (let i = 0; i < 10; i++) await page.keyboard.press("Shift+ArrowDown");
   expect(await first.getAttribute("d")).not.toBe(before);
-  for (let i = 0; i < 16; i++) await page.keyboard.press("Shift+ArrowDown");
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowDown");
   expect(await first.getAttribute("d")).toBe(before);
-  await card(0).click();
-  await card(1).click({ modifiers: ["ControlOrMeta"] });
+  const start = (await card(0).boundingBox())!;
+  const end = (await card(1).boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.move(start.x - 15, start.y - 15);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width + 15, end.y + end.height + 15, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
   await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
   const changes = await page.evaluateHandle(() => {
     const counts = [0, 0];
