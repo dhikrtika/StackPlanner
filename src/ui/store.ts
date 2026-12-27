@@ -265,15 +265,15 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
     if (text === lastSaved) return;
     // Another tab may have written a newer or unbacked canvas since hydration.
     const current = tryStorage(() => storage.getItem(STORAGE_KEYS.project))?.value;
-    if (current !== null && current !== lastSaved) {
-      const other = current === undefined ? null : parseProject(current);
-      if (!other?.ok || other.converted) {
+    if (current != null && current !== lastSaved) {
+      const other = parseProject(current);
+      if (!other.ok || other.converted) {
         saveBlocked = true;
-        store.setState({ notice: other && !other.ok && other.reason === "newer" ? "newer" : "save-failed" });
+        store.setState({ notice: !other.ok && other.reason === "newer" ? "newer" : "save-failed" });
         return;
       }
     }
-    if (tryStorage(() => storage.setItem(STORAGE_KEYS.project, text))) {
+    if (current !== undefined && tryStorage(() => storage.setItem(STORAGE_KEYS.project, text))) {
       lastSaved = text;
     } else {
       store.setState({ notice: "save-failed" });
