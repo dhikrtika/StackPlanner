@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { defaults } from "../canvases";
 
 const link = (page: Page) => page.getByRole("textbox", { name: "Share link" });
 const share = (page: Page) => page.getByRole("button", { name: "Share", exact: true }).click();
@@ -104,6 +105,43 @@ test("Duplicate & edit backs up the previous canvas and persists the copy", asyn
   await page.reload();
   await expect(cards(page)).toHaveAttribute("data-kind", "frontend");
   expect(await page.evaluate(() => localStorage.getItem("stackplanner:project-backup"))).toBe(previous);
+});
+
+test("sharing and duplicating preserves the entire saved project", async ({ page, browser }) => {
+  const project = {
+    ...defaults,
+    name: "Checkout traffic",
+    workload: { ...defaults.workload, dau: 7200, requestsPerUser: 35, peakFactor: 2 },
+    targets: { maxPercent: 75, maxCost: 120, noSinglePoint: true },
+    nodes: [
+      { id: "web", kind: "frontend", label: "Shop", x: 40, y: 40, service: "vercel", plan: "paid" },
+      { id: "api", kind: "server", label: "Checkout", x: 440, y: 100, service: "render", plan: "free" },
+    ],
+    edges: [{ id: "orders", source: "web", target: "api", calls: 3, label: "Order requests" }],
+  };
+  const saved = (tab: Page) => tab.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project") ?? "null"));
+  await page.goto("/");
+  await page.evaluate(data => localStorage.setItem("stackplanner:project", JSON.stringify(data)), project);
+  await page.goto("/app");
+  await expect(cards(page)).toHaveCount(2);
+  const original = await saved(page);
+  expect(original).toEqual(project);
+  await share(page);
+  await expect(link(page)).toBeVisible();
+
+  // The recipient starts with no local copy that could mask a failed import.
+  const viewer = await browser.newPage();
+  try {
+    await viewer.goto(await link(page).inputValue());
+    await expect(viewer.getByText("Read-only")).toBeVisible();
+    await expect(viewer.locator(".react-flow__edge-path")).toBeVisible();
+    await viewer.getByRole("button", { name: "Duplicate & edit" }).click();
+    await expect(viewer).toHaveURL(/\/app$/);
+    await expect(cards(viewer)).toHaveCount(2);
+    expect(await saved(viewer)).toEqual(original);
+  } finally {
+    await viewer.close();
+  }
 });
 
 test("a shared link opens the same parts in a fresh browser context", async ({ page, browser }) => {

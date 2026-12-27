@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 3100;
-const fakePort = PORT + 1;
+const fakePort = 3162;
 const fakeURL = `http://127.0.0.1:${fakePort}`;
 
 export default defineConfig({
