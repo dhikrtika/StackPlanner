@@ -90,12 +90,19 @@ function Rate({ rate, percent, status, small }: { rate: number; percent: string;
     let frame: number;
     const observer = new ResizeObserver(() => { frame = requestAnimationFrame(() => fit()); });
     observer.observe(slot.current!);
+    // The available width can stay fixed while letter spacing changes, even with the rate hidden.
+    observer.observe(slot.current!.nextElementSibling!);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
   }, []);
-  return <span ref={slot} className="h-4 min-w-0 flex-1 overflow-hidden text-xs font-normal text-muted" />;
+  return (
+    <span className="relative h-4 min-w-0 flex-1 overflow-hidden text-xs font-normal text-muted">
+      <span ref={slot} className="block" />
+      <span className="invisible absolute top-0 left-0 w-max before:content-['0']" />
+    </span>
+  );
 }
 
 export function ShapeNode({ id, data, selected, isConnectable }: NodeProps<FlowNode>) {

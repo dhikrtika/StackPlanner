@@ -1064,3 +1064,100 @@ test("three units show a clean speed limit throughout the canvas", async ({ page
   await card.click();
   await expect(page.getByTestId("inspector")).toContainText("333.3 of 3.3 requests per second");
 });
+
+test("the slider handle can be dragged from its centre after keyboard input", async ({ page }) => {
+  await open(page, nineParts);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  const slider = bar.getByRole("slider");
+  await bar.getByLabel("Reads").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toBeFocused();
+  const value = await slider.inputValue();
+  const ring = await checkSliderRing(page);
+  const x = (ring.left + ring.right) / 2;
+  const y = (ring.top + ring.bottom) / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 80, y, { steps: 5 });
+  await page.mouse.up();
+  expect(await slider.inputValue()).not.toBe(value);
+  await expect(slider).toBeFocused();
+});
+
+test("rate spacing changes move the row back beside the icon when it fits", async ({ page }) => {
+  await open(page, nineParts);
+  const row = status(page, "sql");
+  const name = node(page, "sql").locator('[data-row="name"]');
+  const offset = async () => (await name.boundingBox())!.x - (await row.boundingBox())!.x;
+  await expect(row).toHaveText("83% 417/s");
+  const sample = row.locator(":scope > span:last-child > span:last-child");
+  expect(await sample.evaluate(el => getComputedStyle(el, "::before").visibility)).toBe("hidden");
+  await page.evaluate(() => document.fonts.ready);
+  expect(await offset()).toBe(0);
+  await row.locator(":scope > span").first().evaluate(el => el.style.letterSpacing = "1px");
+  for (const spacing of [7, 0, 18, 7, 0]) {
+    await row.locator(":scope > span").last().evaluate((el, px) => el.style.letterSpacing = px + "px", spacing);
+    await expect(row).toHaveText(spacing === 18 ? "83%" : "83% 417/s");
+    await expect.poll(offset).toBe(spacing ? 40 : 0);
+  }
+});
+
+test("slider keys bring a wheel-scrolled handle back even at the limits", async ({ page }) => {
+  await page.setViewportSize({ width: 450, height: 450 });
+  await open(page, nineParts);
+  const bar = page.getByLabel("Simulation", { exact: true });
+  await bar.getByLabel("Reads").focus();
+  await page.keyboard.press("Tab");
+  await page.mouse.move(200, 330);
+  for (const key of ["Home", "ArrowLeft", "ArrowDown", "PageDown", "End", "ArrowRight", "ArrowUp", "PageUp"]) {
+    await page.keyboard.press(key);
+    await checkSliderRing(page);
+    await page.mouse.wheel(1000, 0);
+    await expect.poll(() => bar.evaluate(el => el.scrollLeft)).toBeGreaterThan(400);
+    await page.keyboard.press(key);
+    await checkSliderRing(page);
+  }
+});
+
+for (const forcedColors of ["none", "active"] as const) {
+  test(`slider ring stays intact across the result divider in ${forcedColors} forced colors`, async ({ page }) => {
+    await page.emulateMedia({ forcedColors });
+    await open(page, nineParts);
+    await page.evaluate(() => document.fonts.ready);
+    const bar = page.getByLabel("Simulation", { exact: true });
+    const reference = new Map<string, number[]>();
+    for (const [width, height] of [[1440, 900], [720, 450], [1024, 768], [1100, 800], [1360, 800]]) {
+      await page.setViewportSize({ width, height });
+      if (forcedColors === "none" && (width === 1440 || width === 720)) {
+        await open(page, nineParts);
+        await page.evaluate(() => document.fonts.ready);
+        await shot(page, `unfocused-${width}`);
+      }
+      for (const value of ["100", "31623", "10000000"]) {
+        await bar.getByLabel("Daily users", { exact: true }).fill(value);
+        await bar.getByLabel("Reads").focus();
+        await page.keyboard.press("Tab");
+        const ring = await checkSliderRing(page);
+        if (width === 720 && value === "100") await shot(page, `divider-${forcedColors}`);
+        const image = await page.screenshot({ clip: { x: ring.left, y: ring.top, width: 26, height: 26 } });
+        // Compare the opaque ink pixels with the unobstructed single-row layout.
+        const ink = await page.evaluate(async base64 => {
+          const img = new Image();
+          img.src = "data:image/png;base64," + base64;
+          await img.decode();
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          ctx.drawImage(img, 0, 0);
+          const pixels = ctx.getImageData(0, 0, 26, 26).data;
+          return Array.from({ length: 676 }, (_, i) => i).filter(i => pixels[4 * i + 1] <= 32);
+        }, image.toString("base64"));
+        if (width === 1440) {
+          expect(ink.length).toBeGreaterThan(100);
+          reference.set(value, ink);
+        } else {
+          expect.soft(reference.get(value)!.filter(i => !ink.includes(i)), `${width} at ${value}`).toEqual([]);
+        }
+      }
+    }
+  });
+}
