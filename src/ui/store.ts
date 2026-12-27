@@ -4,7 +4,7 @@ import { emptyProject, generateProjectId, kindForService, parseProject, serializ
 import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
 import { GAP, NORMAL } from "./cardZoom";
-import { flowToProject, projectToFlow, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
+import { flowToProject, projectToFlow, sameInputs, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -16,6 +16,7 @@ export interface CanvasState extends FlowProject {
   isHydrated: boolean;
   notice: Notice | null;
   hydrate: () => void;
+  flushDrag: () => void;
   onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
   onConnect: (connection: Connection) => void;
@@ -128,7 +129,9 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       isHydrated: false,
       notice: null,
 
+      flushDrag: () => { if (get().nodes.some(n => n.dragging)) save(get()); },
       hydrate: () => {
+        get().flushDrag();
         if (!storage) {
           set({ isHydrated: true, notice: "save-failed" });
           return;
@@ -247,10 +250,13 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
   });
 
   store.subscribe((state, prev) => {
+    // A release can change only the dragging flag. Keyboard moves also arrive with dragging false.
+    if (prev.isHydrated && sameInputs(state, prev) && state.nodes.every((n, i) =>
+      n.dragging || (!prev.nodes[i].dragging && n.position === prev.nodes[i].position))) return;
+    save(state);
+  });
+  function save(state: CanvasState) {
     if (!storage || saveBlocked || !state.isHydrated) return;
-    const unchanged = state.nodes === prev.nodes && state.edges === prev.edges && state.workload === prev.workload
-      && state.name === prev.name && state.targets === prev.targets;
-    if (unchanged && prev.isHydrated) return;
     const text = serializeProject(flowToProject(state));
     if (text === lastSaved) return;
     // Another tab may have written a newer or unbacked canvas since hydration.
@@ -268,7 +274,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
     } else {
       store.setState({ notice: "save-failed" });
     }
-  });
+  }
 
   return store;
 }

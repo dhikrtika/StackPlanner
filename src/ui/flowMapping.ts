@@ -18,6 +18,17 @@ export interface FlowProject extends Pick<Project, "name" | "targets" | "workloa
   edges: FlowEdge[];
 }
 
+// Ignore React Flow's selection, measurements and positions, including on multi-drag.
+export function sameInputs(a: FlowProject, b: FlowProject) {
+  return a.workload === b.workload && a.targets === b.targets && a.name === b.name
+    && a.nodes.length === b.nodes.length && a.nodes.every((n, i) => n.id === b.nodes[i].id && n.data === b.nodes[i].data)
+    && a.edges.length === b.edges.length && (a.edges === b.edges || a.edges.every((e, i) => {
+      const other = b.edges[i];
+      return e.id === other.id && e.savedId === other.savedId && e.data === other.data
+        && e.source === other.source && e.target === other.target;
+    }));
+}
+
 export function projectToFlow(project: Project): FlowProject {
   // Reserve even later IDs before assigning replacements for repeated IDs in old saves.
   const reserved = new Set(project.edges.map(edge => edge.id));

@@ -45,6 +45,26 @@ function GaugeHint() {
 
 type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[] };
 
+export function createDisplayNodes(results: ReturnType<typeof useTraffic>["cards"]) {
+  const labels = new Map<string, Pick<FlowNode, "data" | "ariaLabel">>();
+  const displayed = new WeakMap<FlowNode, FlowNode>();
+  return (nodes: FlowNode[], zoom: number) => {
+    const { width: w, height: h } = cardSize(zoom);
+    const width = w / zoom, height = h / zoom;
+    const measured = { width: Math.round(width), height: Math.round(height) };
+    return nodes.map(node => {
+      const cached = displayed.get(node);
+      if (cached?.width === width && cached.height === height) return cached;
+      const last = labels.get(node.id);
+      const ariaLabel = last?.data === node.data ? last.ariaLabel : cardDescription(node.data, results.get(node.id));
+      labels.set(node.id, { data: node.data, ariaLabel });
+      const card = { ...node, width, height, measured, ariaLabel };
+      displayed.set(node, card);
+      return card;
+    });
+  };
+}
+
 export function CardFlow({ nodes, fitView, ...props }: Props) {
   const zoom = useViewportStore(s => s.transform[2]);
   const width = useViewportStore(s => s.width);
@@ -97,14 +117,8 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
   const { cards: results } = useTraffic();
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
-  const displayed = useMemo(() => {
-    const { width: w, height: h } = cardSize(zoom);
-    const width = w / zoom, height = h / zoom;
-    const measured = { width: Math.round(width), height: Math.round(height) };
-    return nodes.map(node => ({
-      ...node, width, height, measured, ariaLabel: cardDescription(node.data, results.get(node.id)),
-    }));
-  }, [nodes, results, zoom]);
+  const display = useMemo(() => createDisplayNodes(results), [results]);
+  const displayed = useMemo(() => display(nodes, zoom), [display, nodes, zoom]);
 
   return (
     <ReactFlow<FlowNode, BuiltInEdge>

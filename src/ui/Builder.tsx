@@ -19,7 +19,17 @@ export function Builder({ onShare }: { onShare: ShareProject }) {
 
   // Read the saved canvas only after mount so server and client render the same first frame.
   useEffect(() => {
-    store.getState().hydrate();
+    const { hydrate, flushDrag } = store.getState();
+    hydrate();
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener("blur", flushDrag, { signal });
+    for (const event of ["pagehide", "pointercancel", "touchcancel"]) window.addEventListener(event, flushDrag, { signal });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushDrag();
+    }, { signal });
+    window.addEventListener("keydown", e => { if (e.key === "Escape") flushDrag(); }, { signal, capture: true });
+    return () => { controller.abort(); flushDrag(); };
   }, [store]);
 
   return (
