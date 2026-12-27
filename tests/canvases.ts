@@ -97,3 +97,18 @@ export const nineParts = {
   ].map(([source, target]) => ({ id: source + "-" + target, source, target,
     ...(target === "queue" && { calls: 0.05, carries: "writes" as const }) })),
 };
+
+export const twentyParts = {
+  nodes: [
+    ["web", "mobile", "admin"], ["cdn", "gateway", "auth"], ["images", "api", "billing", "events"],
+    ["files", "cache", "orders", "queue"], ["search", "sql", "worker", "mailer"], ["index", "replica"],
+  ].flatMap((column, x) => column.map((id, y) => ({ id, x: x * 350, y: y * 190 }))),
+  edges: [
+    ["web", "cdn"], ["web", "gateway"], ["mobile", "gateway"], ["admin", "auth"], ["admin", "gateway"],
+    ["cdn", "images"], ["gateway", "api"], ["gateway", "billing"], ["auth", "api"], ["auth", "events"],
+    ["images", "files"], ["api", "cache"], ["api", "orders"], ["api", "search"], ["billing", "orders"],
+    ["billing", "queue"], ["events", "queue"], ["files", "index"], ["cache", "sql"], ["orders", "sql"],
+    ["orders", "worker"], ["queue", "worker"], ["queue", "mailer"], ["search", "index"], ["sql", "replica"],
+    ["worker", "index"], ["worker", "replica"], ["api", "queue"], ["worker", "cache"], ["mailer", "events"],
+  ].map(([source, target]) => ({ id: source + "-" + target, source, target })),
+};
