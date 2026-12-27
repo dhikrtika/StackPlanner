@@ -5,9 +5,24 @@ import { serializeProject } from "@/core/project";
 import { createDisplayNodes } from "@/ui/CardFlow";
 import * as mapping from "@/ui/flowMapping";
 import * as shape from "@/ui/nodes/ShapeNode";
+import { Inspector } from "@/ui/panels/Inspector";
 import { createCanvasStore } from "@/ui/store";
+import * as context from "@/ui/storeContext";
 import { createTrafficSelector } from "@/ui/traffic";
 import { nineParts } from "../canvases";
+
+test("the inspector memo skips movement but redraws for selected data alone", () => {
+  const { nodes } = mapping.projectToFlow(nineParts);
+  const selected = { ...nodes[0], selected: true };
+  using canvas = vi.spyOn(context, "useCanvas");
+  canvas.mockReturnValue([selected]);
+  const panel = Inspector();
+  const compare = panel.type.compare;
+  const moved = { ...selected, position: { x: 250, y: 40 }, dragging: true };
+  expect(compare(panel.props, { nodes: [moved] })).toBe(true);
+  const renamed = { ...selected, data: { ...selected.data, label: "Home" } };
+  expect(compare(panel.props, { nodes: [renamed] })).toBe(false);
+});
 
 test("60 moves reuse labels and traffic, edits invalidate them, and only committed moves write", () => {
   const storage = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() };

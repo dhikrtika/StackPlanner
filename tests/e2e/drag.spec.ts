@@ -73,3 +73,44 @@ for (const event of ["hidden", "pagehide", "blur", "pointercancel", "Escape"]) {
     expect(await writes(page)).toBe(1);
   });
 }
+
+test("a cancelled touch saves the last position once", async ({ page }) => {
+  const session = await start(page, true);
+  await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  expect(await savedX(page)).toBe(132);
+  expect(await writes(page)).toBe(1);
+});
+
+test("leaving the builder mid-drag saves before mouseup", async ({ page }) => {
+  await start(page);
+  // Follow the client-side link without releasing the mouse or hiding the page.
+  await page.getByRole("link", { name: "StackPlanner" }).dispatchEvent("click");
+  await expect(page.getByRole("link", { name: "Start designing" })).toBeVisible();
+  await expect(page.getByTestId("canvas")).toBeHidden();
+  await expect.poll(() => writes(page)).toBe(1);
+  expect(await savedX(page)).toBe(132);
+});
+
+test("selecting another part retries a failed service save before reload", async ({ page }) => {
+  await page.goto("/app");
+  await expect(page.getByText("Your canvas is empty")).toBeVisible();
+  await page.getByRole("button", { name: "Add Frontend" }).click();
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await card(page).click();
+  const restore = await page.evaluateHandle(k => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, text) {
+      if (name === k) throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, name, text);
+    };
+    return () => { Storage.prototype.setItem = write; };
+  }, key);
+  const service = page.getByRole("combobox", { name: "Service" });
+  await service.selectOption("vercel");
+  await expect(page.getByText(/Couldn't save/)).toBeVisible();
+  await restore.evaluate(reset => reset());
+  await page.locator(".react-flow__node").last().click();
+  await page.reload();
+  await card(page).click();
+  await expect(service).toHaveValue("vercel");
+});
