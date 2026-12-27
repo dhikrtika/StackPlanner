@@ -22,7 +22,9 @@ export function roundedPath(points: Point[], zoom: number, clearance = Infinity)
 }
 
 export function createRouting() {
-  const settled = new Map<boolean, Layout>();
+  type Rest = { cards: (Point & { id: string })[]; edges: FlowEdge[] };
+  let rest: Rest | undefined;
+  const settled = new Map<boolean, { rest: Rest; layout: Layout }>();
   function route(nodes: FlowNode[], edges: FlowEdge[], zoom: number) {
     const cards = nodes.map(n => ({ id: n.id, ...n.position }));
     const size = cardSize(zoom);
@@ -30,7 +32,13 @@ export function createRouting() {
     // Compare routes at the largest card size in this tier, independent of the viewport.
     const floor = size.small ? 0.56 : 0.65;
     const base = { width: size.width / floor, height: size.height / floor };
-    const layout = lineRoutes(cards, base, floor, edges, settled.get(size.small));
+    // On a tier change, catch up on edits at rest before routing the moving cards.
+    let previous = settled.get(size.small);
+    if (rest && previous?.rest !== rest) {
+      previous = { rest, layout: lineRoutes(rest.cards, base, floor, rest.edges, previous?.layout) };
+      settled.set(size.small, previous);
+    }
+    const layout = lineRoutes(cards, base, floor, edges, previous?.layout);
     const fallback = fallbackRouter(cards, width, height, zoom);
     const positions = new Map(cards.map(c => [c.id, c]));
     const targets = new Set<string>();
@@ -68,7 +76,10 @@ export function createRouting() {
       lines.set(edge.id, { points, clearance, arrow: !targets.has(edge.target), zoom });
       targets.add(edge.target);
     }
-    return { lines, commit: () => { settled.set(size.small, layout); } };
+    return { lines, commit() {
+      rest = { cards, edges };
+      settled.set(size.small, { rest, layout });
+    } };
   }
   return route;
 }

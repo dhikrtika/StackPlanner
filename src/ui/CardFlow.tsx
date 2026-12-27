@@ -4,7 +4,7 @@ import {
   ControlButton, Controls, ReactFlow, BaseEdge, useReactFlow, useViewportStore,
   type EdgeProps, type ReactFlowProps,
 } from "@xyflow/react";
-import { createContext, memo, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { cardSize, fitCards, minimumZoom } from "./cardZoom";
 import { createRouting, roundedPath, type LineGeometry } from "./edgeStyle";
 import type { FlowEdge, FlowNode } from "./flowMapping";
@@ -14,9 +14,11 @@ import { CardTooltip } from "./nodes/CardTooltip";
 import { useTraffic } from "./traffic";
 import { cardDescription, nodeTypes } from "./nodes/ShapeNode";
 
-const LineContext = createContext<Map<string, LineGeometry>>(new Map());
+type DisplayEdge = FlowEdge & { data: { line?: LineGeometry } };
 
-const Line = memo(function Line({ id, points, arrow, zoom, clearance }: LineGeometry & { id: string }) {
+function CardEdge({ id, data }: EdgeProps<DisplayEdge>) {
+  if (!data?.line) return null;
+  const { points, arrow, zoom, clearance } = data.line;
   const { x, y } = points[points.length - 1];
   const length = 7 / zoom + 0.7, half = 0.72 * length;
   return (
@@ -26,13 +28,21 @@ const Line = memo(function Line({ id, points, arrow, zoom, clearance }: LineGeom
         fill="var(--xy-edge-stroke)" />}
     </>
   );
-}, (a, b) => a.id === b.id && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
-  (a.points === b.points || (a.points.length === b.points.length &&
-    a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y))));
+}
 
-function CardEdge({ id }: EdgeProps) {
-  const line = useContext(LineContext).get(id);
-  return line && <Line id={id} {...line} />;
+// Keep the same React Flow edge for every line whose drawing hasn't changed.
+function createDisplayEdges() {
+  const cache = new WeakMap<FlowEdge, DisplayEdge>();
+  return (edges: FlowEdge[], lines: Map<string, LineGeometry>) => edges.map(edge => {
+    const cached = cache.get(edge);
+    const a = cached?.data.line, b = lines.get(edge.id);
+    if (cached && a && b && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
+      (a.points === b.points || (a.points.length === b.points.length &&
+        a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y)))) return cached;
+    const displayed = { ...edge, data: { ...edge.data, line: b } };
+    cache.set(edge, displayed);
+    return displayed;
+  });
 }
 
 const edgeTypes = { default: CardEdge };
@@ -133,10 +143,14 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     if (nodes === settled) drawing.commit();
   }, [nodes, settled, drawing]);
 
-  const flow = (
+  const displayEdges = useMemo(() => createDisplayEdges(), []);
+  const edges = useMemo(() => displayEdges(props.edges, drawing.lines), [displayEdges, props.edges, drawing]);
+
+  return (
     <ReactFlow<FlowNode, FlowEdge>
       {...props}
       nodes={displayed}
+      edges={edges}
       className="@container"
       onKeyDownCapture={event => {
         const node = event.target as HTMLElement;
@@ -186,5 +200,4 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
       {Array.from(results.values()).some(n => n.configured) && <GaugeHint />}
     </ReactFlow>
   );
-  return <LineContext.Provider value={drawing.lines}>{flow}</LineContext.Provider>;
 }

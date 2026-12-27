@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import { lineRoutes } from "@/core/lineRoutes";
 import { cardSize } from "@/ui/cardZoom";
-import { nineParts, twentyParts } from "../canvases";
+import { createRouting } from "@/ui/edgeStyle";
+import { nineParts, source, twentyParts } from "../canvases";
 import { largeLayout, randomLayouts } from "../routeLayouts";
 
 type Layout = typeof twentyParts;
@@ -127,8 +128,11 @@ it("keeps unrelated unblocked lines stationary through 500 moves", { timeout: 30
 
 it("uses the same gaps throughout each card size range", () => {
   for (const l of [nineParts, twentyParts, ...randomLayouts(258, 10)]) {
+    const nodes = l.nodes.map(({ id, x, y }) => ({
+      id, type: "card" as const, position: { x, y }, data: { ...source, componentKind: source.kind },
+    }));
     for (const [low, high] of [[0.56, 0.64], [0.65, 1]]) {
-      const normalize = (z: number) => Array.from(run(l, z).routes, ([id, r]) => {
+      const normalize = (z: number) => Array.from(createRouting()(nodes, l.edges, z).lines, ([id, r]) => {
         const source = l.edges.find(e => e.id === id)!.source;
         const y = l.nodes.find(n => n.id === source)!.y + dimensions(z).height / 2;
         // The first bend follows the departure port in screen pixels. Every other coordinate stays in canvas units.

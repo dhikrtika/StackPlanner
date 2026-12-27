@@ -148,34 +148,27 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
   const nodes = new Map(cards.map(c => [c.id, c]));
   const routes = new Map<string, Route>();
   const joins: Join[] = [];
-  // Solve once in the geometry of the largest cards in this zoom tier.
-  // At higher zoom only the port stubs extend into the space vacated by the card.
-  const screenW = Math.round(width * zoom * 1e8) / 1e8;
-  const screenH = Math.round(height * zoom * 1e8) / 1e8;
-  const floor = zoom < 0.65 ? 0.56 : 0.65;
-  const gap = 8 / floor, w = screenW / floor, h = screenH / floor;
-  const dx = (width - w) / 2, dy = (height - h) / 2;
+  const gap = 8 / zoom;
   // Only the departure and first bend move relative to the center as zoom
   // changes. Reserve the whole range swept by their fixed 20 px offset.
   const portOffset = 20 / zoom;
-  const slack = (20 / floor - 20) / 2, shift = 20 + slack;
+  const slack = (portOffset - 20) / 2, shift = 20 + slack;
   const ports = new Map<string, Lane[]>();
   for (const [id, outgoing] of Map.groupBy(edges, e => e.source)) {
     const card = nodes.get(id);
-    if (!card || screenH < 56 || outgoing.length < 2 || outgoing.filter(e => nodes.has(e.target)).length < 2) continue;
-    const center = card.y + h / 2;
+    if (!card || height * zoom < 56 || outgoing.length < 2 || outgoing.filter(e => nodes.has(e.target)).length < 2) continue;
+    const center = card.y + height / 2;
     ports.set(id, lanes([center - shift, center + shift]).map(l => ({ ...l, slack })));
   }
-  const { xs, ys, rows } = grid(cards, w, h, gap, [...ports.values()].flat());
+  const { xs, ys, rows } = grid(cards, width, height, gap, [...ports.values()].flat());
   const fallback = fallbackRouter(cards, width, height, zoom);
-  const centers = new Map(cards.map(c => [c.y + h / 2, c.y + height / 2]));
   const horizontal = new Map<number, Wire[]>(), vertical = new Map<number, Wire[]>();
   const sorted = [...edges].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   function save(edge: Edge, route: Route) {
     routes.set(edge.id, route);
     const { points } = route;
     const offset = points.length > 2 ? Math.sign(points[0].y - (nodes.get(edge.source)!.y + height / 2)) : 0;
-    const portY = offset && points[0].y - dy + offset * (shift - portOffset);
+    const portY = offset && points[0].y + offset * (shift - portOffset);
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1], q = points[i], flat = p.y === q.y;
       const a = flat ? p.x : p.y, b = flat ? q.x : q.y;
@@ -185,9 +178,8 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       const group = groups.get(at);
       if (group) group.push(wire);
       else groups.set(at, [wire]);
-      const shift = flat ? dx : dy;
       const margin = offset && i === 1 ? slack : 0;
-      const occupied = { ...wire, lo: wire.lo - shift, hi: wire.hi - shift, at: at - (flat ? dy : dx), slack: margin };
+      const occupied = offset && i <= 2 ? { ...wire, slack: margin } : wire;
       if (offset && i === 1) occupied.at = portY;
       if (offset && i === 2) {
         occupied.lo = Math.min(occupied.lo, portY - slack);
@@ -206,10 +198,11 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
     const offset = Math.abs(start.y - (a.y + height / 2));
     if (offset && (!ports.has(a.id) || Math.abs(offset - portOffset) > eps)) continue;
     if (old.points.slice(1).every((q, i) => {
-      const p = old.points[i], d = 8 / zoom - eps;
-      return cards.every(c => (i === 0 && c === a) || (i === old.points.length - 2 && c === b) ||
-        Math.max(p.x, q.x) <= c.x - d || Math.min(p.x, q.x) >= c.x + width + d ||
-        Math.max(p.y, q.y) <= c.y - d || Math.min(p.y, q.y) >= c.y + height + d);
+      const p = old.points[i], d = gap - eps;
+      const left = Math.min(p.x, q.x) - width - d, right = Math.max(p.x, q.x) + d;
+      const top = Math.min(p.y, q.y) - height - d, bottom = Math.max(p.y, q.y) + d;
+      return cards.every(c => c.x <= left || c.x >= right || c.y <= top || c.y >= bottom ||
+        (i === 0 && c === a) || (i === old.points.length - 2 && c === b));
     })) save(edge, old);
   }
   for (const edge of sorted) {
@@ -220,8 +213,7 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       continue;
     }
     const start = { x: a.x + width, y: a.y + height / 2 }, end = { x: b.x, y: b.y + height / 2 };
-    const search = (x: Lane[], y: Lane[], exits?: Lane[]) => findPath(x, y,
-      { x: a.x + w, y: a.y + h / 2 }, { x: b.x, y: b.y + h / 2 }, edge, gap, exits, portOffset);
+    const search = (x: Lane[], y: Lane[], exits?: Lane[]) => findPath(x, y, start, end, edge, gap, exits, portOffset);
     const exits = ports.get(a.id);
     let path = search(xs, ys, exits && b.y > a.y ? [...exits].reverse() : exits);
     const constrained = !path;
@@ -230,13 +222,11 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       path = search(xs.map(clear), ys.map(clear));
     }
     if (path) {
-      const points = path.map(p => ({ x: p.x + dx, y: centers.get(p.y) ?? p.y + dy }));
-      const delta = path[0].y - (a.y + h / 2);
-      if (Math.abs(delta) > eps) start.y = points.length === 2 ? end.y : start.y + Math.sign(delta) * portOffset;
-      points[1].y = start.y;
-      points[0] = start;
-      points[points.length - 1] = end;
-      save(edge, { points, constrained });
+      const delta = path[0].y - start.y;
+      if (path.length > 2 && Math.abs(delta) > eps) {
+        path[0].y = path[1].y = start.y + Math.sign(delta) * portOffset;
+      }
+      save(edge, { points: path, constrained });
     } else {
       // An exact-size route still has full clearance if no other wires were bypassed.
       const retry = fallback(start, end, edge);
