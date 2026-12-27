@@ -42,7 +42,9 @@ function inspect(l: Layout, z: number) {
     const a = l.nodes.find(p => p.id === e.source)!;
     const b = l.nodes.find(p => p.id === e.target)!;
     const last = points[points.length - 1];
-    if (points.length < 2 || points[0].x !== a.x + width || points[0].y !== a.y + height / 2 ||
+    const offset = Math.abs(points[0].y - a.y - height / 2) * z;
+    const separate = Math.abs(offset - 20) < epsilon && l.edges.some(other => other !== e && other.source === e.source);
+    if (points.length < 2 || points[0].x !== a.x + width || (offset > epsilon && !separate) ||
       last.x !== b.x || last.y !== b.y + height / 2 || points[1].x <= points[0].x ||
       points[points.length - 2].x >= last.x) throw Error("Wrong port");
     if (constrained) tight++;
@@ -97,10 +99,11 @@ it("keeps cards clear and lanes separate across 1,000 layouts and three zooms", 
   }
   console.log({ tight, total });
   expect(tight / total).toBeLessThan(0.01);
+  expect(tight).toBeLessThanOrEqual(137);
 });
 
 it("keeps unrelated unblocked lines stationary through 500 moves", { timeout: 30000 }, () => {
-  let changed = 0, checked = 0;
+  let changed = 0, checked = 0, shifted = 0;
   for (const [i, l] of randomLayouts(83, 500).entries()) {
     const z = [0.56, 0.65, 1][i % 3];
     const before = run(l, z);
@@ -112,18 +115,28 @@ it("keeps unrelated unblocked lines stationary through 500 moves", { timeout: 30
       const path = before.routes.get(e.id)!.points;
       if (moved.id === e.source || moved.id === e.target || segments(path).some(s => hits(s, moved, z, 8 / z))) continue;
       checked++;
+      const source = l.nodes.find(n => n.id === e.source)!;
+      if (Math.abs(path[0].y - source.y - dimensions(z).height / 2) > epsilon) shifted++;
       if (JSON.stringify(after.routes.get(e.id)!.points) !== JSON.stringify(path)) changed++;
     }
   }
-  console.log({ changed, checked });
+  console.log({ changed, checked, shifted });
+  expect(shifted).toBeGreaterThan(0);
   expect(changed).toBe(0);
 });
 
 it("uses the same gaps throughout each card size range", () => {
   for (const l of [nineParts, twentyParts, ...randomLayouts(258, 10)]) {
     for (const [low, high] of [[0.56, 0.64], [0.65, 1]]) {
-      const normalize = (z: number) => Array.from(run(l, z).routes.values(), r => r.points.slice(1, -1).map(p =>
-        [Math.round((p.x - dimensions(z).width / 2) * 1e5), Math.round((p.y - dimensions(z).height / 2) * 1e5)]));
+      const normalize = (z: number) => Array.from(run(l, z).routes, ([id, r]) => {
+        const source = l.edges.find(e => e.id === id)!.source;
+        const y = l.nodes.find(n => n.id === source)!.y + dimensions(z).height / 2;
+        // The first bend follows the departure port in screen pixels. Every other coordinate stays in canvas units.
+        return r.points.slice(1, -1).map((p, i) => [
+          Math.round((p.x - dimensions(z).width / 2) * 1e5),
+          Math.round((i === 0 ? (p.y - y) * z : p.y - dimensions(z).height / 2) * 1e5),
+        ]);
+      });
       expect(normalize(low)).toEqual(normalize(high));
     }
   }
@@ -175,3 +188,35 @@ it("reports invalid geometry without passing on non-finite coordinates", () => {
   expect(run({ nodes, edges }).routes.get("bad")).toEqual({ points: [], constrained: true });
   expect(run({ nodes, edges }, 0).routes.get("bad")).toEqual({ points: [], constrained: true });
 });
+
+function sharedTargets(count: number) {
+  const sources = Array.from({ length: count }, (_, i) => ({ id: "s" + i, x: 0, y: i * 190 }));
+  const targets = [{ id: "cache", x: 350, y: 0 }, { id: "queue", x: 350, y: 190 }];
+  return {
+    nodes: [...sources, ...targets],
+    edges: sources.flatMap(a => targets.map(b => ({ id: a.id + b.id, source: a.id, target: b.id }))),
+  };
+}
+
+for (const z of [0.56, 0.65, 1]) {
+  it("keeps neighboring columns within two corners at " + z, () => {
+    for (const layout of [nineParts, sharedTargets(2), sharedTargets(3), twentyParts]) {
+      const reversed = { nodes: [...layout.nodes].reverse(), edges: [...layout.edges].reverse() };
+      const result = run(layout, z);
+      expect(run(reversed, z)).toEqual(result);
+      expect(inspect(layout, z)).toBe(0);
+      for (const e of layout.edges) {
+        const a = layout.nodes.find(n => n.id === e.source)!;
+        const b = layout.nodes.find(n => n.id === e.target)!;
+        if (b.x - a.x !== 350 || (layout === twentyParts && e.id !== "gateway-billing")) continue;
+        const { points } = result.routes.get(e.id)!;
+        expect(points.length - 2, e.id).toBe(a.y === b.y ? 0 : 2);
+        const offset = (points[0].y - a.y - dimensions(z).height / 2) * z;
+        if (e.id === "server2-cache" || e.id === "gateway-billing") {
+          expect(offset).toBeCloseTo(Math.sign(b.y - a.y) * 20);
+        }
+        if (a.y === b.y || e.id === "server1-queue") expect(offset).toBeCloseTo(0);
+      }
+    }
+  });
+}
