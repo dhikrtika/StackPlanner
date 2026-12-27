@@ -101,6 +101,21 @@ test("a damaged canvas survives reload, dismissal, two shared imports and edits"
   }
 });
 
+test("the builder stays usable when the localStorage getter throws", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+  });
+  await page.goto("/app");
+  await expect(page.getByRole("status")).toContainText("Couldn't save");
+  await expect(page.getByText("Your canvas is empty")).toBeVisible();
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await expect(cards(page)).toHaveCount(1);
+});
+
 test("a corrupt save stays intact when storage refuses writes and removals", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("stackplanner:project", "{broken");
