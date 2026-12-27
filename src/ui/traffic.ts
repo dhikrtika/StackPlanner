@@ -13,16 +13,17 @@ export function rateLabel(rate: number) {
   return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? formatShortCount(rate) : formatCount(rate)) + "/s";
 }
 
-function speedLimit(capacity: number) {
-  return formatAmount(Number(capacity.toPrecision(15)));
+function cleanRate(rate: number) {
+  return Number(rate.toPrecision(15));
 }
 
 const MAX_FRACTION_DIGITS = 100; // Intl.NumberFormat limit
 
 function peakLabel(peak: number, capacity: number | null) {
-  const digits = capacity === null ? 0 : speedLimit(capacity).split(".")[1]?.length ?? 0;
+  const digits = capacity === null ? 0 : formatAmount(cleanRate(capacity)).split(".")[1]?.length ?? 0;
   if (!digits && peak > 0 && peak < 1) return "<1";
-  const shown = digits > MAX_FRACTION_DIGITS ? formatAmount(peak) : peak.toLocaleString("en-US", { maximumFractionDigits: digits });
+  const rounded = capacity === null ? peak : cleanRate(peak);
+  const shown = digits > MAX_FRACTION_DIGITS ? formatAmount(rounded) : rounded.toLocaleString("en-US", { maximumFractionDigits: digits });
   return peak > 0 && shown === "0" ? "<1" : shown;
 }
 
@@ -40,7 +41,7 @@ export function peakComparison(peak: number, capacity: number) {
 }
 
 export function capacityWords(rate: number) {
-  return requests(speedLimit(rate));
+  return requests(formatAmount(cleanRate(rate)));
 }
 
 // React Flow also updates nodes on selection, measurement and every drag frame.
