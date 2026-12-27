@@ -71,6 +71,51 @@ test("a corrupt local save is backed up and the canvas starts fresh", async ({ p
   await expect(page.getByRole("status")).toBeHidden();
 });
 
+test("a damaged canvas survives reload, dismissal, two shared imports and edits", async ({ page }) => {
+  const broken = " \n{broken 🧩\r\n";
+  await page.goto("/");
+  await page.evaluate(text => localStorage.setItem("stackplanner:project", text), broken);
+  await page.goto("/app");
+  const status = page.getByRole("status");
+  await expect(status).toContainText("backed it up");
+  await page.reload();
+  await expect(status).toContainText("backed it up");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(status).toBeHidden();
+
+  for (const id of ["first", "second"]) {
+    await page.evaluate(id => {
+      const nodes = [{ id, kind: "frontend", label: "Web", x: 40, y: 60 }];
+      localStorage.setItem("stackplanner:pending-import", JSON.stringify({ version: 1, nodes, edges: [] }));
+    }, id);
+    await page.reload();
+    await expect(status).toContainText("Copied from a shared link");
+    await expect(cards(page)).toHaveCount(1);
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await page.getByRole("button", { name: "Add Backend" }).click();
+    await expect(cards(page)).toHaveCount(2);
+    const edited = await page.evaluate(() => localStorage.getItem("stackplanner:project"));
+    expect(edited).toContain(`"id":"${id}"`);
+    expect(edited).toContain('"server"');
+    expect(await page.evaluate(() => Object.values(localStorage))).toContain(broken);
+  }
+});
+
+test("the builder stays usable when the localStorage getter throws", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+  });
+  await page.goto("/app");
+  await expect(page.getByRole("status")).toContainText("Couldn't save");
+  await expect(page.getByText("Your canvas is empty")).toBeVisible();
+  await page.getByRole("button", { name: "Add Backend" }).click();
+  await expect(cards(page)).toHaveCount(1);
+});
+
 test("a corrupt save stays intact when storage refuses writes and removals", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("stackplanner:project", "{broken");

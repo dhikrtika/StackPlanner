@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   project: "stackplanner:project",
   beforeV3: "stackplanner:project-before-v3",
   backup: "stackplanner:project-backup",
+  brokenProject: "stackplanner:broken-project",
   pendingImport: "stackplanner:pending-import",
   corruptRecovery: "stackplanner:corrupt-recovery",
 } as const;

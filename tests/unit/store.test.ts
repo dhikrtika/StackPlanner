@@ -285,6 +285,120 @@ describe("editing", () => {
   });
 });
 
+describe("keeping damaged canvases", () => {
+  const { project, backup, pendingImport } = STORAGE_KEYS;
+  const broken = " \n{broken 🧩\r\n";
+  const archive = "stackplanner:broken-project";
+
+  it("keeps the original through reload, dismissal, two imports and edits", () => {
+    const storage = memoryStorage({ [project]: broken });
+    createCanvasStore(storage).getState().hydrate();
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("reset-corrupt");
+    store.getState().dismissNotice();
+    for (const canvas of [shared, saved]) {
+      const previous = storage.getItem(project);
+      expect(queueImport(canvas, storage)).toBe(true);
+      expect(storage.getItem(backup)).toBe(previous);
+      expect([...storage.data.values()]).toContain(broken);
+      store.getState().hydrate();
+      expect(savedProject(storage)).toEqual(canvas);
+      store.getState().dismissNotice();
+      store.getState().addNode("database");
+      expect(savedProject(storage).nodes).toHaveLength(canvas.nodes.length + 1);
+      expect([...storage.data.values()]).toContain(broken);
+    }
+  });
+
+  it("keeps each distinct damaged save once, even when an earlier one returns", () => {
+    const storage = memoryStorage();
+    for (const text of [broken, broken, "", "{}", broken]) {
+      storage.setItem(project, text);
+      createCanvasStore(storage).getState().hydrate();
+      expect([...storage.data.values()].filter(value => value === text)).toHaveLength(1);
+    }
+    expect(queueImport(shared, storage)).toBe(true);
+    for (const text of [broken, "", "{}"]) {
+      expect([...storage.data.values()].filter(value => value === text)).toHaveLength(1);
+    }
+  });
+
+  it.each(["queue", "hydrate"])("keeps an unreadable legacy backup during %s", (step) => {
+    const storage = memoryStorage({ [project]: v2, [backup]: "{}" });
+    if (step === "queue") expect(queueImport(shared, storage)).toBe(true);
+    else storage.setItem(pendingImport, serializeProject(shared));
+    createCanvasStore(storage).getState().hydrate();
+    expect(storage.getItem(backup)).toBe(v2);
+    expect(savedProject(storage)).toEqual(shared);
+    expect([...storage.data.values()]).toContain("{}");
+  });
+
+  it("does not archive a newer-version backup as damaged during import", () => {
+    const storage = memoryStorage({ [project]: serializeProject(saved), [backup]: '{"version":99}' });
+    expect(queueImport(shared, storage)).toBe(true);
+    createCanvasStore(storage).getState().hydrate();
+    expect(savedProject(storage)).toEqual(shared);
+    expect(storage.getItem(backup)).toBe(serializeProject(saved));
+    expect(storage.getItem(archive)).toBeNull();
+  });
+
+  it.each(["queue", "hydrate", "reset"])("stops %s before replacing a backup when the next slot is full", (step) => {
+    const storage = memoryStorage({ [project]: step === "reset" ? "{}" : serializeProject(saved), [backup]: broken, [archive]: "older" });
+    if (step === "hydrate") storage.setItem(pendingImport, serializeProject(shared));
+    const initial = new Map(storage.data);
+    storage.refuse.setItem = archive + ":2";
+    if (step === "queue") {
+      expect(queueImport(shared, storage)).toBe(false);
+    } else {
+      const store = createCanvasStore(storage);
+      store.getState().hydrate();
+      expect(store.getState().notice).toBe("save-failed");
+      const count = store.getState().nodes.length;
+      store.getState().addNode("database");
+      expect(store.getState().nodes).toHaveLength(count + 1);
+    }
+    expect(storage.data).toEqual(initial);
+  });
+
+  it.each([backup, pendingImport, project])("keeps the damaged text when writing %s fails during import", (key) => {
+    const storage = memoryStorage({ [project]: serializeProject(saved), [backup]: broken });
+    storage.refuse.setItem = key;
+    expect(queueImport(shared, storage)).toBe(key === project);
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    if (key === project) expect(store.getState().notice).toBe("save-failed");
+    expect(savedProject(storage)).toEqual(saved);
+    store.getState().addNode("database");
+    expect(store.getState().nodes.at(-1)?.data.kind).toBe("database");
+    expect([...storage.data.values()]).toContain(broken);
+  });
+
+  it("does not rewrite an identical recovery copy when retrying a failed backup", () => {
+    const storage = memoryStorage({ [project]: serializeProject(saved), [backup]: broken, [archive]: broken });
+    storage.refuse.setItem = archive;
+    expect(queueImport(shared, storage)).toBe(true);
+    expect(storage.getItem(backup)).toBe(serializeProject(saved));
+    expect([...storage.data.values()].filter(value => value === broken)).toHaveLength(1);
+  });
+
+  it.each([backup, archive])("does not treat an unreadable %s key as empty", (key) => {
+    const storage = memoryStorage({ [project]: broken, [backup]: "{}", [archive]: "older" });
+    const initial = new Map(storage.data);
+    storage.refuse.getItem = key;
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    expect(store.getState().notice).toBe("save-failed");
+    expect(storage.data).toEqual(initial);
+  });
+
+  it("leaves only the project key on ordinary reload", () => {
+    const storage = memoryStorage({ [project]: serializeProject(saved) });
+    createCanvasStore(storage).getState().hydrate();
+    expect([...storage.data.keys()]).toEqual([project]);
+  });
+});
+
 describe("Duplicate & edit", () => {
   it.each([false, true])("keeps saved edits after refresh (removal restored %s)", (restored) => {
     const storage = memoryStorage();

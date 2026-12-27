@@ -45,6 +45,33 @@ function browserStorage(): StorageLike | null {
   return typeof window === "undefined" ? null : tryStorage(() => window.localStorage)?.value ?? null;
 }
 
+function isBroken(text: string): boolean {
+  const result = parseProject(text);
+  return !result.ok && result.reason === "invalid";
+}
+
+// Recovery keys are append-only. A matching copy needs no further storage.
+function recoverySlot(storage: StorageLike, text: string): string | null {
+  const base = STORAGE_KEYS.brokenProject;
+  for (let i = 1; ; i++) {
+    const key = i === 1 ? base : `${base}:${i}`;
+    const value = storage.getItem(key);
+    if (value === text) return null;
+    if (value === null) return key;
+  }
+}
+
+function backUp(storage: StorageLike, saved: string) {
+  const previous = storage.getItem(STORAGE_KEYS.backup);
+  if (previous === saved || (isBroken(saved) && recoverySlot(storage, saved) === null)) return;
+  // Preserve any damaged canvas before replacing the ordinary backup.
+  if (previous !== null && isBroken(previous)) {
+    const key = recoverySlot(storage, previous);
+    if (key !== null) storage.setItem(key, previous);
+  }
+  storage.setItem(STORAGE_KEYS.backup, saved);
+}
+
 // If storage refuses both ways to clear an import, remember it across stores on this page.
 const consumedImports = new WeakMap<StorageLike, string>();
 
@@ -54,10 +81,7 @@ function takeImport(storage: StorageLike, saved: string | null): Project | { blo
   if (!pending || pending === consumedImports.get(storage)) return null;
   const imported = parseProject(pending);
   if (imported.ok && saved !== null) {
-    const backedUp = tryStorage(() => {
-      if (storage.getItem(STORAGE_KEYS.backup) !== saved) storage.setItem(STORAGE_KEYS.backup, saved);
-    });
-    if (!backedUp) return { blocked: imported.project };
+    if (!tryStorage(() => backUp(storage, saved))) return { blocked: imported.project };
   }
   // A blank value survives refresh without replaying the import over saved edits.
   const cleared = tryStorage(() => storage.removeItem(key)) || tryStorage(() => storage.setItem(key, ""));
@@ -160,7 +184,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         if (result?.ok) {
           project ??= result.project;
         } else if (saved !== null && !imported) {
-          if (!tryStorage(() => storage.setItem(STORAGE_KEYS.backup, saved))) {
+          if (!tryStorage(() => backUp(storage, saved))) {
             saveBlocked = true;
           } else {
             tryStorage(() => storage.setItem(STORAGE_KEYS.corruptRecovery, "1"));
@@ -257,7 +281,7 @@ export function queueImport(project: Project, storage: StorageLike | null = brow
   if (!storage) return false;
   try {
     const current = storage.getItem(STORAGE_KEYS.project);
-    if (current !== null) storage.setItem(STORAGE_KEYS.backup, current);
+    if (current !== null) backUp(storage, current);
     storage.setItem(STORAGE_KEYS.pendingImport, serializeProject(project));
     consumedImports.delete(storage);
     return true;
