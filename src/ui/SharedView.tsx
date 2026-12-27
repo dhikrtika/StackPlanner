@@ -9,14 +9,15 @@ import type { Project } from "@/shared/types";
 import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
 import { cardTraffic, TrafficContext } from "./traffic";
-import { projectToFlow } from "./flowMapping";
+import { flowToProject, projectToFlow } from "./flowMapping";
 import { queueImport } from "./store";
 
 export function SharedView({ project }: { project: Project }) {
   const router = useRouter();
-  const [{ nodes, edges }] = useState(() => projectToFlow(project));
+  const [flow] = useState(() => projectToFlow(project));
+  const { nodes, edges } = flow;
   const [styledEdges] = useState(() => styleEdges(edges));
-  const [traffic] = useState(() => cardTraffic(project));
+  const [traffic] = useState(() => cardTraffic(flowToProject(flow, "traffic")));
   const [failed, setFailed] = useState(false);
 
   const duplicate = () => {

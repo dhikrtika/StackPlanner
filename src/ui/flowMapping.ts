@@ -12,13 +12,17 @@ const look: Record<ComponentKind, NodeKind> = {
 /** The palette group filters services. The saved component kind determines the icon. */
 export type CardData = Omit<ProjectNode, "id" | "x" | "y" | "kind"> & { kind: NodeKind; componentKind: ComponentKind };
 export type FlowNode = Node<CardData, "card">;
-export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">>;
+export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">> & { savedId?: string };
 export interface FlowProject extends Pick<Project, "name" | "targets" | "workload"> {
   nodes: FlowNode[];
   edges: FlowEdge[];
 }
 
 export function projectToFlow(project: Project): FlowProject {
+  // Reserve even later IDs before assigning replacements for repeated IDs in old saves.
+  const reserved = new Set(project.edges.map(edge => edge.id));
+  const seen = new Set<string>();
+  let next = 1;
   return {
     name: project.name,
     targets: { ...project.targets },
@@ -29,13 +33,21 @@ export function projectToFlow(project: Project): FlowProject {
       data: { kind: look[kind], componentKind: kind, ...settings },
     })),
     // Keep labels in data so React Flow doesn't display them.
-    edges: project.edges.map(({ id, source, target, ...data }) => ({ id, source, target, data })),
+    edges: project.edges.map(({ id, source, target, ...data }) => {
+      if (!seen.has(id)) {
+        seen.add(id);
+        return { id, source, target, data };
+      }
+      let replacement;
+      do { replacement = `edge-${next++}`; } while (reserved.has(replacement));
+      return { id: replacement, savedId: id, source, target, data };
+    }),
     workload: { ...project.workload },
   };
 }
 
 /** Keeps only the domain fields; drops measured/selected/dragging and other React Flow state. */
-export function flowToProject({ name, targets, nodes, edges, workload }: FlowProject): Project {
+export function flowToProject({ name, targets, nodes, edges, workload }: FlowProject, mode: "save" | "traffic" = "save"): Project {
   return {
     version: 3,
     name,
@@ -47,7 +59,9 @@ export function flowToProject({ name, targets, nodes, edges, workload }: FlowPro
       x: Math.round(position.x),
       y: Math.round(position.y),
     })),
-    edges: edges.map(({ id, source, target, data }) => ({ id, source, target, ...data })),
+    edges: edges.map(({ id, savedId, source, target, data }) => ({
+      id: mode === "traffic" ? id : savedId ?? id, source, target, ...data,
+    })),
     workload: { ...workload },
   };
 }

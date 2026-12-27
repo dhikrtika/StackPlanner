@@ -18,7 +18,7 @@ const design = z.strictObject({
     share: fraction.optional(),
   })),
   lines: z.array(z.strictObject({
-    from: id, to: id, calls: amount.default(1),
+    id: id.optional(), from: id, to: id, calls: amount.default(1),
     carries: z.enum(["same", "reads", "writes"]).default("same"),
     share: fraction.optional(),
   })),
@@ -403,6 +403,7 @@ function evaluate(input: Parsed, options?: TrafficOptions) {
     if (!avg.total && !high.total) problems.push({ kind: "unreached", ids: [id] });
     for (const edge of part.outgoing) {
       lines.push({
+        ...(edge.line.id === undefined ? {} : { id: edge.line.id }),
         from: id, to: edge.line.to,
         average: describeLine(edge, avg), peak: describeLine(edge, high),
       });
@@ -431,7 +432,7 @@ export function computeTraffic(input: Design, options?: TrafficOptions): { resul
   const { components, lines } = parsed.data;
   components.sort((a, b) => compare(a.id, b.id));
   lines.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to) || compare(a.carries, b.carries)
-    || a.calls - b.calls || (a.share ?? -1) - (b.share ?? -1));
+    || a.calls - b.calls || (a.share ?? -1) - (b.share ?? -1) || compare(a.id ?? "", b.id ?? ""));
   const duplicates = components.filter((c, i) => c.id === components[i - 1]?.id);
   if (duplicates.length) return { result: null, errors: duplicates.map((c) => `Duplicate id: ${c.id}`) };
   const result = evaluate(parsed.data, options);

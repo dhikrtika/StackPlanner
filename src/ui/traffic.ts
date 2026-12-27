@@ -26,7 +26,7 @@ export function capacityWords(rate: number) {
 
 // React Flow also updates nodes on selection, measurement and every drag frame.
 export function trafficKey(flow: FlowProject) {
-  const project = flowToProject(flow);
+  const project = flowToProject(flow, "traffic");
   project.name = "Canvas";
   for (const node of project.nodes) {
     node.x = node.y = 0;
