@@ -1,5 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
-import { spreadCards } from "@/core/cardPositions";
+import { spreadCards, tooClose } from "@/core/cardPositions";
 import type { ComponentKind, NodeKind, Project, ProjectEdge, ProjectNode } from "@/shared/types";
 
 const look: Record<ComponentKind, NodeKind> = {
@@ -31,11 +31,28 @@ export function sameInputs(a: FlowProject, b: FlowProject) {
     }));
 }
 
+// A drop can occupy a hidden original position. Identify additions made
+// against the spread layout without changing the file format or any old ID.
+export const PLACED_PREFIX = "n_placed_";
+
+function displayPositions(cards: { id: string; x: number; y: number }[]) {
+  const original = cards.filter(c => !c.id.startsWith(PLACED_PREFIX));
+  const displayed = spreadCards(original);
+  if (original.length === cards.length) return displayed;
+  for (const { id, x, y } of cards) {
+    if (displayed.has(id)) continue;
+    // A later move or import may have invalidated the placement.
+    for (const p of displayed.values()) if (tooClose(p, { x, y })) return spreadCards(cards);
+    displayed.set(id, { x, y });
+  }
+  return displayed;
+}
+
 export function projectToFlow(project: Project, converted = false): FlowProject {
   // The v1/v2 upgrade has always rounded positions. Preserve v3 exactly.
   const cards = project.nodes.map(({ id, x, y }) =>
     converted ? { id, x: Math.round(x), y: Math.round(y) } : { id, x, y });
-  const displayed = spreadCards(cards);
+  const displayed = displayPositions(cards);
   // Reserve even later IDs before assigning replacements for repeated IDs in old saves.
   const reserved = new Set(project.edges.map(edge => edge.id));
   const seen = new Set<string>();

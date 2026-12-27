@@ -4,7 +4,7 @@ import { CARD_STEP, snapOffset, tooClose } from "@/core/cardPositions";
 import { emptyProject, generateProjectId, kindForService, parseProject, serializeProject } from "@/core/project";
 import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
-import { flowToProject, projectToFlow, sameInputs, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
+import { flowToProject, PLACED_PREFIX, projectToFlow, sameInputs, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -218,11 +218,9 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         if (!moves.length) return set({ nodes });
         // Only a transition out of dragging is a release. Arrow keys send
         // dragging=false too, and must commit without snapping.
-        if (moves.some(m => m.dragging === false)) {
-          const released = new Set(previous.filter(n => n.dragging && changes.getForNode(n.id)
-            .some(m => m.type === "position" && m.dragging === false)).map(n => n.id));
-          nodes = snapReleased(nodes, released, grabbed);
-        }
+        const released = new Set(previous.filter(n => n.dragging && changes.getForNode(n.id)
+          .some(m => m.type === "position" && m.dragging === false)).map(n => n.id));
+        nodes = snapReleased(nodes, released, grabbed);
         // The first actual move adopts the whole visible layout, including
         // when the page closes before a pointer release.
         const moved = get().savedPositions && moves.some(({ id, position }) => {
@@ -239,16 +237,26 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       },
 
       addNode: (kind, position) => {
-        const { nodes } = get();
+        const { nodes, savedPositions } = get();
+        const spread = nodes.some(({ id, position }) => {
+          const saved = savedPositions?.get(id);
+          return saved && (saved.x !== position.x || saved.y !== position.y);
+        });
         const offset = position && snapOffset([position], nodes.map(n => n.position));
         const node: FlowNode = {
-          id: newElementId("n"),
+          id: spread ? PLACED_PREFIX + generateProjectId() : newElementId("n"),
           type: "card",
           position: position && offset
             ? { x: position.x + offset.x, y: position.y + offset.y } : nextClickPosition(nodes),
           data: { kind, componentKind: kindForService(kind, null), label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
-        set({ nodes: [...nodes, node] });
+        // Rounding a drop against a fractional neighbor can close an exact gap.
+        const rounded = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
+        const preserve = savedPositions && nodes.some(n => tooClose(n.position, rounded));
+        set({
+          nodes: [...nodes, node],
+          savedPositions: preserve ? new Map(savedPositions).set(node.id, node.position) : savedPositions,
+        });
       },
 
       setService: (nodeId, service) =>

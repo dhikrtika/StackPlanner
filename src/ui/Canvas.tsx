@@ -24,7 +24,7 @@ export function Canvas() {
   const onEdgesChange = useCanvas((s) => s.onEdgesChange);
   const onConnect = useCanvas((s) => s.onConnect);
   const addNode = useAddNode();
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, getZoom } = useReactFlow();
 
   const onDragOver = (event: DragEvent) => {
     event.preventDefault();
@@ -47,7 +47,18 @@ export function Canvas() {
         edges={edges}
         nodeDragThreshold={0}
         onNodeDragStart={(_, node) => { grabbed.current = node.id; }}
-        onNodesChange={changes => onNodesChange(changes, grabbed.current)}
+        onNodeDragStop={() => { grabbed.current = undefined; }}
+        onNodesChange={changes => {
+          // React Flow drops the first movement with a nonzero threshold.
+          // Keep its press origin and ignore jitter until a real drag starts.
+          const move = changes.getByType("position")[0];
+          if (grabbed.current !== undefined && move?.position) {
+            const node = nodes.find(n => n.id === move.id);
+            if (node && !node.dragging && Math.hypot(move.position.x - node.position.x,
+              move.position.y - node.position.y) * getZoom() < 4) return;
+          }
+          onNodesChange(changes, grabbed.current);
+        }}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onDragOver={onDragOver}

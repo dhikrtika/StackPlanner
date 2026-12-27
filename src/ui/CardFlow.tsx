@@ -115,10 +115,6 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     if (zoom < minZoom) void zoomTo(minZoom);
   }, [minZoom, zoom, zoomTo]);
 
-  const fitted = useMemo(() => fitCards(points, width, height, minZoom),
-    [points, width, height, minZoom]);
-  const fit = () => fitted && void setViewport(fitted);
-
   const { cards: results } = useTraffic();
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
@@ -126,6 +122,11 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
   const displayed = useMemo(() => display(nodes, zoom), [display, nodes, zoom]);
 
   const route = useMemo(() => createRouting(), []);
+  const fit = () => {
+    const fitted = fitCards(points, width, height, minZoom, props.edges.length ? floor =>
+      Array.from(route(settled, props.edges, floor).lines.values()).flatMap(line => line.points) : undefined);
+    if (fitted) void setViewport(fitted);
+  };
   const drawing = useMemo(() => route(nodes, props.edges, zoom), [route, nodes, props.edges, zoom]);
   // Every move during this gesture compares against the last committed layout.
   useLayoutEffect(() => {

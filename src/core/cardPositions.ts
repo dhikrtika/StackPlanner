@@ -54,19 +54,28 @@ export function spreadCards(cards: Card[]) {
   }
   for (const axis of ["x", "y"] as const) {
     if (axis === "y") sorted.sort((a, b) => a.y - b.y);
-    for (const [i, card] of sorted.entries()) {
+    const placed: Card[] = [];
+    for (const card of sorted) {
       const p = positions.get(card.id)!;
-      for (let j = 0; j < i; j++) {
-        const other = sorted[j], q = positions.get(other.id)!;
-        // An earlier correction may reach the next row or column. Maintain
-        // strict order without disturbing even fractional gaps in valid files.
-        if (card[axis] > other[axis] && p[axis] <= q[axis]) p[axis] = q[axis] + 1;
+      // Only original neighbors constrain order. They can share a row or column.
+      for (const other of placed) {
+        if (card[axis] > other[axis] && tooClose(card, other)) {
+          p[axis] = Math.max(p[axis], positions.get(other.id)![axis]);
+        }
+      }
+      // Visit corrected coordinates in order so moving past one obstacle
+      // cannot land on an earlier one.
+      for (const other of placed) {
+        const q = positions.get(other.id)!;
         if (axis === "x") {
           const dx = card.x - other.x, dy = Math.abs(card.y - other.y);
           if (!dx || dx / CARD_STEP.x < dy / CARD_STEP.y) continue;
         }
         if (tooClose(p, q)) p[axis] = Math.ceil(q[axis] + CARD_STEP[axis]);
       }
+      const index = placed.findIndex(other => positions.get(other.id)![axis] > p[axis]);
+      if (index < 0) placed.push(card);
+      else placed.splice(index, 0, card);
     }
   }
   return positions;
