@@ -118,6 +118,40 @@ const queued = [front, queue, worker];
 const feed = [line("f", "q"), line("q", "w")];
 const perSecond = { users: 86_400, requestsPerUser: 30 };
 
+it("keeps parallel line IDs and rates for every ordering of calls, carries and shares", () => {
+  // 8 requests/s (6 reads, 2 writes), doubled at peak.
+  const demand = { ...perSecond, requestsPerUser: 8, readShare: 0.75, peakFactor: 2 };
+  function check(lines: Line[], expected: Record<string, number[]>) {
+    const orders = lines.length === 2 ? [[0, 1], [1, 0]]
+      : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    const results = orders.map(order => run([front, balancer, sql],
+      [line("f", "lb"), ...order.map(i => lines[i])], demand));
+    for (const result of results) {
+      const parallel = result.lines.filter(l => l.to === "db");
+      expect(parallel).toHaveLength(lines.length);
+      expect(Object.fromEntries(parallel.map(({ id, average: a, peak: p }) =>
+        [id, [a.reads, a.writes, a.total, p.reads, p.writes, p.total]]))).toEqual(expected);
+      expect(result).toEqual(results[0]);
+    }
+  }
+  check([line("f", "db", { id: "double", calls: 2 }), line("f", "db", { id: "single" })], {
+    double: [12, 4, 16, 24, 8, 32], single: [6, 2, 8, 12, 4, 16],
+  });
+  check([
+    line("lb", "db", { id: "mixed", share: 0.5 }),
+    line("lb", "db", { id: "writes", carries: "writes", share: 0.375 }),
+    line("lb", "db", { id: "reads", carries: "reads", share: 0.125 }),
+  ], { mixed: [3, 1, 4, 6, 2, 8], writes: [0, 3, 3, 0, 6, 6], reads: [1, 0, 1, 2, 0, 2] });
+});
+
+it("orders otherwise identical lines deterministically and keeps anonymous results unchanged", () => {
+  const lines = [line("f", "db", { id: "z" }), line("f", "db"), line("f", "db", { id: "a" })];
+  const result = run([front, sql], lines);
+  expect(run([front, sql], lines.toReversed())).toEqual(result);
+  expect(result.lines.find(l => l.id === undefined)).toStrictEqual(run([front, sql], [line("f", "db")]).lines[0]);
+  expect(result.lines.find(l => l.id === undefined)).not.toHaveProperty("id");
+});
+
 it("reports a worker line's average and capped peak for reads and writes", () => {
   const r = run([...queued, sql], [...feed, line("w", "db", { calls: 2 })], { ...perSecond, readShare: 0.75 });
   const sent = r.lines.find((l) => l.from === "w" && l.to === "db")!;

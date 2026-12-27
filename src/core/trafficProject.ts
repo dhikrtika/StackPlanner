@@ -34,8 +34,8 @@ function design({ nodes, edges, workload, targets }: Project): Design {
     load: { users: dau, requestsPerUser, peakFactor, readShare },
     components: nodes.map(({ id, kind, units = 1, capacity = null, price = 0, hitRate, share }) =>
       ({ id, kind, units, capacity, price, hitRate, share })),
-    lines: edges.map(({ source, target, calls, carries, share }) => ({
-      from: source, to: target, carries, share, calls: calls ?? (models.has(target) ? aiCalls : 1),
+    lines: edges.map(({ id, source, target, calls, carries, share }) => ({
+      id, from: source, to: target, carries, share, calls: calls ?? (models.has(target) ? aiCalls : 1),
     })),
     targets: { noSinglePoint: targets.noSinglePoint },
   };

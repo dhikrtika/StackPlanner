@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { emptyProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
+import { CardFlow } from "@/ui/CardFlow";
 import { CardTooltip } from "@/ui/nodes/CardTooltip";
 import { TrafficContext, cardTraffic } from "@/ui/traffic";
 import { Cost } from "@/ui/cost";
@@ -35,6 +36,25 @@ it("renders all sixteen kinds as read-only cards with their own icons", () => {
   const html = renderToStaticMarkup(createElement(SharedView, { project: full }));
   expect(Array.from(html.matchAll(/data-kind="([^"]+)"/g), (m) => m[1])).toEqual(looks);
   expect(Array.from(html.matchAll(/data-icon="([^"]+)"/g), (m) => m[1])).toEqual(kinds);
+});
+
+it("provides traffic under the drawn line IDs when a shared canvas repeats an ID", () => {
+  const edge = full.edges[0];
+  const project = { ...full, edges: [edge, { ...edge, target: "server", calls: 2 }] };
+  const jsx = vi.mocked(jsxDEV).mockClear();
+  renderToStaticMarkup(createElement(SharedView, { project }));
+
+  const canvas = jsx.mock.calls.find(([type]) => type === CardFlow);
+  const provider = jsx.mock.calls.find(([type]) => type === TrafficContext.Provider);
+  const { edges = [] } = canvas![1] as Parameters<typeof CardFlow>[0];
+  const { value } = provider![1] as { value: ReturnType<typeof cardTraffic> };
+  const lines = value.result!.lines;
+  expect(edges).toHaveLength(2);
+  expect(new Set(edges.map(e => e.id)).size).toBe(2);
+  expect(lines).toHaveLength(2);
+  for (const { id, source, target } of edges) {
+    expect(lines.find(line => line.from === source && line.to === target)?.id).toBe(id);
+  }
 });
 
 // The shared page needs a database, so the browser tests can't open it. React Flow's "light" class is what
