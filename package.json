@@ -10,7 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint --max-warnings=0",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --fail-on-flaky-tests",
     "check:fast": "npm run typecheck && npm run lint && npm run test",
     "check": "npm run typecheck && npm run lint && npm run test && npm run test:e2e",
     "test:db": "vitest run --config vitest.db.config.mts && playwright test --config playwright.db.config.ts"
