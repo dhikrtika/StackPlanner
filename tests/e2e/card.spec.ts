@@ -70,6 +70,7 @@ test("exact usage controls the gauge, warning and displayed percentage", async (
 });
 
 test("saved kinds have distinct drawings and long names stay within two lines", async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 960 });
   const nodes = full.nodes.map((n, i) => ({ id: n.id, kind: n.kind, service: n.service, plan: n.plan, x: i % 4 * 210, y: Math.floor(i / 4) * 110,
     label: ["Long name ".repeat(6), "W".repeat(60)][i] ?? n.label }));
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), { ...full, nodes });
@@ -138,9 +139,12 @@ test("a selected card keeps its keyboard ring and can move without resizing", as
   const after = (await card.boundingBox())!;
   expect(after.x).toBeGreaterThan(before.x);
   expect([after.width, after.height]).toEqual([188, 77]);
+  const position = await node.evaluate(el => el.style.transform);
   await page.reload();
   await expect(card).toBeVisible();
-  expect(await card.boundingBox()).toEqual(after);
+  expect(await node.evaluate(el => el.style.transform)).toBe(position);
+  expect(await card.boundingBox()).toMatchObject({ width: after.width, height: after.height });
+  await expect(card).toBeInViewport({ ratio: 1 });
 });
 
 test("the largest saved workload leaves room between text and gauge", async ({ page }) => {

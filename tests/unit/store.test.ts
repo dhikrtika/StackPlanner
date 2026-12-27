@@ -808,8 +808,10 @@ describe("editing version 3", () => {
     store.getState().hydrate();
     expect(store.getState().nodes.map((n) => n.data.kind)).toEqual(looks);
     const position = { x: -85, y: 320 };
+    const displayed = store.getState().nodes.map(n => n.position);
     store.getState().onNodesChange(new NodeChangeset([{ type: "position", id: "cdn", position }]));
     const expected = structuredClone(full);
+    expected.nodes.forEach((n, i) => Object.assign(n, displayed[i]));
     Object.assign(expected.nodes[1], position);
     expect(savedProject(storage)).toStrictEqual(expected);
     createCanvasStore(storage).getState().hydrate();
@@ -848,14 +850,13 @@ describe("display positions", () => {
     expect(displayed).toEqual([{ x: 0, y: 0 }, { x: 350, y: 0 }]);
     expect(storage.getItem(key)).toBe(text);
     store.setState({ name: "Renamed" });
+    expect(storage.getItem(key)).toContain('"x":200.25,"y":0');
     state.addNode("llm");
     expect(positions()).toEqual([...displayed, { x: 40, y: 226 }]);
     expect(savedProject(storage).nodes.slice(0, 2)).toEqual(original.nodes);
     state.onNodesChange(new NodeChangeset([{ type: "remove", id: store.getState().nodes[2].id }]));
     expect(positions()).toEqual(displayed);
-    expect(storage.getItem(key)).toBe(serializeProject(mapping.flowToProject(mapping.projectToFlow({
-      ...original, name: "Renamed",
-    }))));
+    expect(savedProject(storage)).toEqual({ ...original, name: "Renamed" });
     state.onNodesChange(new NodeChangeset([{ type: "position", id: "a", position: { x: 1, y: 0 }, dragging: false }]));
     expect(savedProject(storage).nodes.map(n => n.x)).toEqual([1, 350]);
   });
@@ -878,6 +879,33 @@ describe("display positions", () => {
     expect(writes).toHaveBeenCalledTimes(1);
     expect(positions()).toEqual([{ x: 0, y: 332 }, { x: 350, y: 332 }, { x: 0, y: 166 }]);
     expect(savedProject(storage).nodes.map(n => n.x)).toEqual([0, 350, 0]);
+  });
+
+  it("does not pull a displayed card back when its original neighbor is deleted", () => {
+    const text = JSON.stringify(original, null, 2);
+    const storage = memoryStorage({ [key]: text });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    state.selectNode("b");
+    expect(storage.getItem(key)).toBe(text);
+    state.onEdgesChange(new EdgeChangeset([{ type: "remove", id: "e" }]));
+    state.onNodesChange(new NodeChangeset([{ type: "remove", id: "a" }]));
+    expect(store.getState().nodes[0].position.x).toBe(350);
+    expect(savedProject(storage).nodes).toEqual([original.nodes[1]]);
+  });
+
+  it("snaps the grabbed member even when it is last in the selection", () => {
+    const store = createCanvasStore(null);
+    const state = store.getState();
+    for (let i = 0; i < 3; i++) state.addNode("database");
+    const ids = store.getState().nodes.map(n => n.id);
+    for (const dragging of [true, false]) {
+      state.onNodesChange(new NodeChangeset(ids.slice(0, 2).map((id, i) => ({
+        type: "position", id, position: { x: -300 + i * 350, y: 60 }, dragging,
+      }))), ids[1]);
+    }
+    expect(store.getState().nodes.map(n => n.position.x)).toEqual([-310, 40, 40]);
   });
 });
 

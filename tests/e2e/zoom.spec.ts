@@ -48,6 +48,7 @@ async function checkLine(page: Page) {
 
 test("zoom keeps screen sizes, text, anchors and endpoints exact", async ({ page }) => {
   await open(page, JSON.stringify({ ...layout(2), edges: [{ id: "e", source: "0", target: "1" }] }));
+  const opening = (await cards(page).first().boundingBox())!;
   for (const z of [1, 0.8, 0.65, 0.64, 0.56]) {
     await zoom(page, z);
     expect(await scale(page)).toBeCloseTo(z, 5);
@@ -61,8 +62,8 @@ test("zoom keeps screen sizes, text, anchors and endpoints exact", async ({ page
     expect(icon.height).toBeCloseTo(28);
     expect(box.width).toBeCloseTo(small ? 156 : 188);
     expect(box.height).toBeCloseTo(small ? 64 : 77);
-    expect(box.x - canvas.x).toBeCloseTo(60 * z);
-    expect(box.y - canvas.y).toBeCloseTo(100 * z);
+    expect(box.x - canvas.x).toBeCloseTo((opening.x - canvas.x) * z);
+    expect(box.y - canvas.y).toBeCloseTo((opening.y - canvas.y) * z);
     const rows = await card.locator("[data-row]").evaluateAll(els => els.map(el => ({
       x: el.getBoundingClientRect().x, size: parseFloat(getComputedStyle(el).fontSize) * el.getBoundingClientRect().width / el.clientWidth,
     })));
@@ -99,7 +100,7 @@ for (const usage of [69, 70, 100, 101]) {
 
 for (const z of [0.56, 0.8, 1.5]) {
   test(`drag, connect and drop at ${z}`, async ({ page }) => {
-    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.setViewportSize({ width: 1600, height: 1100 });
     await open(page, JSON.stringify(layout(2)));
     await zoom(page, z);
     expect(await scale(page)).toBeCloseTo(z);
@@ -109,21 +110,24 @@ for (const z of [0.56, 0.8, 1.5]) {
     await expect(page.getByRole("tooltip")).toBeVisible();
     await page.mouse.down();
     await page.mouse.move(before.x + 41, before.y + 62, { steps: 8 });
+    expect((await card.boundingBox())!.y - before.y).toBeCloseTo(42, 1);
     await page.mouse.up();
     const after = (await card.boundingBox())!;
     expect(after.x - before.x).toBeCloseTo(21, 1);
-    expect(after.y - before.y).toBeCloseTo(42, 1);
-    expect(JSON.parse(await saved(page)).nodes[0]).toMatchObject({ x: Math.round(60 + 21 / z), y: Math.round(100 + 42 / z) });
+    expect(after.y - before.y).toBeCloseTo(166 * z, 1);
+    expect(JSON.parse(await saved(page)).nodes[0]).toMatchObject({ x: Math.round(60 + 21 / z), y: 266 });
     await card.locator(".react-flow__handle-right").dragTo(cards(page).last().locator(".react-flow__handle-left"));
     await expect(page.locator(".react-flow__edge")).toHaveCount(1);
     await checkLine(page);
     const canvas = page.getByTestId("canvas");
-    await page.getByRole("button", { name: "Add Database" }).dragTo(canvas, { targetPosition: { x: 300, y: 450 } });
+    const bounds = (await canvas.boundingBox())!;
+    const column = (await cards(page).last().boundingBox())!;
+    const target = { x: column.x - bounds.x + 25, y: 20 };
+    await page.getByRole("button", { name: "Add Database" }).dragTo(canvas, { targetPosition: target });
     await expect(cards(page)).toHaveCount(3);
     const dropped = (await cards(page).last().boundingBox())!;
-    const bounds = (await canvas.boundingBox())!;
-    expect(dropped.x - bounds.x).toBeCloseTo(300, 1);
-    expect(dropped.y - bounds.y).toBeCloseTo(450, 1);
+    expect(dropped.x).toBeCloseTo(column.x, 1);
+    expect(dropped.y - bounds.y).toBeCloseTo(target.y, 1);
   });
 }
 
@@ -132,7 +136,7 @@ for (const [i, text] of [v1, v2, JSON.stringify(layout(9, 3, 240, 300)), JSON.st
     await open(page, text);
     const before = await saved(page);
     await zoom(page, 0.1);
-    expect(await scale(page)).toBeCloseTo(196 / (i === 3 ? 200 : 240), 5);
+    expect(await scale(page)).toBeCloseTo(0.56, 5);
     const boxes = await cards(page).evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
     for (const [index, a] of boxes.entries()) for (const b of boxes.slice(index + 1)) {
       expect(Math.max(a.x - b.right, b.x - a.right, a.y - b.bottom, b.y - a.bottom)).toBeGreaterThan(7.999);
@@ -226,7 +230,8 @@ test("arrow keys defer the zoom correction until the card loses focus", async ({
   await expect(node).toBeFocused();
   expect(await scale(page)).toBeCloseTo(0.56);
   expect((await node.boundingBox())!.x - before.x).toBeCloseTo(-5 * 0.56, 1);
-  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowLeft");
   await page.keyboard.press("Escape");
   await expect(node).toBeFocused();
   expect(await scale(page)).toBeCloseTo(0.56);
@@ -287,7 +292,7 @@ test.describe("builder touch", () => {
   });
 });
 
-test("the zoom floor changes on release and deletion, keeping the center fixed", async ({ page }) => {
+test("release clears its neighbor and keyboard correction keeps the center fixed until deletion", async ({ page }) => {
   const project = layout(2);
   for (const node of project.nodes) node.y = 300;
   await open(page, JSON.stringify(project));
@@ -300,10 +305,18 @@ test("the zoom floor changes on release and deletion, keeping the center fixed",
   await page.mouse.move(last.x - 36, last.y + 20, { steps: 8 });
   expect(await scale(page)).toBeCloseTo(0.56);
   await page.mouse.up();
-  await expect.poll(() => scale(page)).toBeCloseTo(196 / 250, 4);
+  expect(await scale(page)).toBeCloseTo(0.56);
   const moved = (await cards(page).first().boundingBox())!;
   const center = canvas.x + canvas.width / 2;
-  expect(moved.x - center).toBeCloseTo((first.x - center) * (196 / 250) / 0.56, 1);
+  expect(moved.x - center).toBeCloseTo(first.x - center, 1);
+  expect((await cards(page).last().boundingBox())!.y - first.y).toBeCloseTo(166 * 0.56, 1);
+  const node = page.locator(".react-flow__node").last();
+  await node.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowUp");
+  await node.blur();
+  await expect.poll(() => scale(page)).toBeCloseTo(196 / 250, 4);
+  const corrected = (await cards(page).first().boundingBox())!;
+  expect(corrected.x - center).toBeCloseTo((first.x - center) * (196 / 250) / 0.56, 1);
   await cards(page).last().click();
   await page.keyboard.press("Delete");
   await expect(cards(page)).toHaveCount(1);
@@ -440,6 +453,12 @@ test("zoom protects a two pixel gap", async ({ page }) => {
   const project = layout(2, 2, 190);
   project.nodes.forEach(n => n.x -= 20);
   await open(page, JSON.stringify(project));
+  // Only a keyboard nudge can now put cards this close together.
+  const node = page.locator(".react-flow__node").last();
+  await node.focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await node.blur();
   await zoom(page, 0.56);
   const first = (await cards(page).first().boundingBox())!;
   const last = (await cards(page).last().boundingBox())!;
@@ -449,7 +468,7 @@ test("zoom protects a two pixel gap", async ({ page }) => {
 });
 
 for (const drop of [false, true]) {
-  test(`raising the zoom floor anchors a new ${drop ? "drop" : "click"}`, async ({ page }) => {
+  test(`a new ${drop ? "drop" : "click"} keeps the zoom floor and clears its neighbor`, async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     const project = layout(1);
     const position = drop ? { x: 100, y: 300 } : { x: 260, y: 60 };
@@ -459,18 +478,19 @@ for (const drop of [false, true]) {
     const canvas = page.getByTestId("canvas");
     const bounds = (await canvas.boundingBox())!;
     const add = page.getByRole("button", { name: "Add Database" });
-    const target = drop ? { x: 196, y: 168 } : { x: 40 * 0.56, y: 60 * 0.56 };
+    const first = (await cards(page).first().boundingBox())!;
+    const target = { x: Math.round(first.x - bounds.x + 140), y: Math.round(first.y - bounds.y + 10) };
     if (drop) await add.dragTo(canvas, { targetPosition: target });
     else await add.click();
     await expect(cards(page)).toHaveCount(2);
-    await expect.poll(() => scale(page)).toBeCloseTo(196 / (drop ? 250 : 220), 4);
+    expect(await scale(page)).toBeCloseTo(0.56);
     const box = (await cards(page).last().boundingBox())!;
-    expect(box.x - bounds.x).toBeCloseTo(target.x, 1);
-    expect(box.y - bounds.y).toBeCloseTo(target.y, 1);
+    expect(box.x - bounds.x).toBeCloseTo(drop ? target.x : 3.5, 1);
+    expect(box.y - first.y).toBeCloseTo(166 * 0.56, 1);
     const nodes = JSON.parse(await saved(page)).nodes;
     expect(nodes[0]).toMatchObject(position);
-    expect(nodes[1].x).toBeCloseTo(target.x / 0.56);
-    expect(nodes[1].y).toBeCloseTo(target.y / 0.56);
+    expect(nodes[1].x).toBe(drop ? Math.round(position.x + (bounds.x + target.x - first.x) / 0.56) : 40);
+    expect(nodes[1].y).toBe(position.y + 166);
     if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/${drop ? "drop" : "click"}.png` });
   });
 }

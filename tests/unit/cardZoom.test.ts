@@ -52,10 +52,10 @@ it("keeps the closest safe pair on old canvases and with coincident nodes", () =
 });
 
 it.each([
-  [60, 80, 390, 60],
+  [60, 80, 40, 392],
   [215, 60, 40, 226],
-  [236, 60, 40, 60],
-  [40, 145, 40, 60],
+  [236, 60, 40, 226],
+  [40, 145, 390, 60],
 ])("places a click safely after moving a card to %i,%i", (x, y, nextX, nextY) => {
   const store = createCanvasStore(null);
   store.getState().addNode("database", { x, y });
@@ -74,7 +74,7 @@ it("checks all 40 scattered cards before placing a click", () => {
   store.getState().addNode("database");
   const { x, y } = store.getState().nodes[40].position;
   for (const { position } of previous) {
-    expect(Math.abs(position.x - x) >= 196 || Math.abs(position.y - y) >= 85).toBe(true);
+    expect(Math.abs(position.x - x) >= 350 || Math.abs(position.y - y) >= 166).toBe(true);
   }
 });
 

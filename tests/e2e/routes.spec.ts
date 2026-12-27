@@ -146,8 +146,9 @@ test("keyboard movement restores the path and group dragging redraws only affect
   await page.mouse.down();
   await page.mouse.move(box.x + 40, box.y + 60, { steps: 3 });
   await page.mouse.up();
-  expect((await card(1).boundingBox())!.y).toBeCloseTo(box.y + 30);
-  expect(await changes.jsonValue()).toEqual([3, 0]);
+  expect((await card(1).boundingBox())!.y).toBeCloseTo(box.y + 4);
+  expect((await card(0).boundingBox())!.y).toBeCloseTo(box.y + 4);
+  expect(await changes.jsonValue()).toEqual([4, 0]);
 });
 
 test("keyboard moves and release close to a neighbor leave distant lanes alone", async ({ page }) => {

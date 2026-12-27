@@ -2,7 +2,7 @@
 
 import "@xyflow/react/dist/style.css";
 import { useReactFlow } from "@xyflow/react";
-import type { DragEvent } from "react";
+import { useRef, type DragEvent } from "react";
 import { DRAG_MIME, NODE_KINDS } from "@/shared/constants";
 import type { NodeKind } from "@/shared/types";
 import { CardFlow } from "./CardFlow";
@@ -20,6 +20,7 @@ export function Canvas() {
   const edges = useCanvas((s) => s.edges);
   const isHydrated = useCanvas((s) => s.isHydrated);
   const onNodesChange = useCanvas((s) => s.onNodesChange);
+  const grabbed = useRef<string | undefined>(undefined);
   const onEdgesChange = useCanvas((s) => s.onEdgesChange);
   const onConnect = useCanvas((s) => s.onConnect);
   const addNode = useAddNode();
@@ -37,20 +38,23 @@ export function Canvas() {
     addNode(kind, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
   };
 
+  if (!isHydrated) return null;
   return (
     <div className="relative h-full w-full" data-testid="canvas">
       <CardFlow
+        fitView
         nodes={nodes}
         edges={edges}
         nodeDragThreshold={0}
-        onNodesChange={onNodesChange}
+        onNodeDragStart={(_, node) => { grabbed.current = node.id; }}
+        onNodesChange={changes => onNodesChange(changes, grabbed.current)}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onDragOver={onDragOver}
         onDrop={onDrop}
         deleteKeyCode={DELETE_KEYS}
       />
-      {isHydrated && nodes.length === 0 && (
+      {nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
           <div className="max-w-sm rounded border border-dashed border-control bg-surface p-6 text-center">
             <p className="text-card text-ink">Your canvas is empty</p>

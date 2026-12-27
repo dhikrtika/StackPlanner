@@ -1,4 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
+import { spreadCards } from "@/core/cardPositions";
 import type { ComponentKind, NodeKind, Project, ProjectEdge, ProjectNode } from "@/shared/types";
 
 const look: Record<ComponentKind, NodeKind> = {
@@ -16,6 +17,7 @@ export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">> & { s
 export interface FlowProject extends Pick<Project, "name" | "targets" | "workload"> {
   nodes: FlowNode[];
   edges: FlowEdge[];
+  savedPositions?: Map<string, FlowNode["position"]>;
 }
 
 // Ignore React Flow's selection, measurements and positions, including on multi-drag.
@@ -29,7 +31,11 @@ export function sameInputs(a: FlowProject, b: FlowProject) {
     }));
 }
 
-export function projectToFlow(project: Project): FlowProject {
+export function projectToFlow(project: Project, converted = false): FlowProject {
+  // The v1/v2 upgrade has always rounded positions. Preserve v3 exactly.
+  const cards = project.nodes.map(({ id, x, y }) =>
+    converted ? { id, x: Math.round(x), y: Math.round(y) } : { id, x, y });
+  const displayed = spreadCards(cards);
   // Reserve even later IDs before assigning replacements for repeated IDs in old saves.
   const reserved = new Set(project.edges.map(edge => edge.id));
   const seen = new Set<string>();
@@ -37,10 +43,11 @@ export function projectToFlow(project: Project): FlowProject {
   return {
     name: project.name,
     targets: { ...project.targets },
-    nodes: project.nodes.map(({ id, x, y, kind, ...settings }) => ({
+    savedPositions: new Map(cards.map(({ id, x, y }) => [id, { x, y }])),
+    nodes: project.nodes.map(({ id, x: _x, y: _y, kind, ...settings }) => ({
       id,
       type: "card",
-      position: { x, y },
+      position: displayed.get(id)!,
       data: { kind: look[kind], componentKind: kind, ...settings },
     })),
     // Keep labels in data so React Flow doesn't display them.
@@ -58,7 +65,7 @@ export function projectToFlow(project: Project): FlowProject {
 }
 
 /** Keeps only the domain fields; drops measured/selected/dragging and other React Flow state. */
-export function flowToProject({ name, targets, nodes, edges, workload }: FlowProject, mode: "save" | "traffic" = "save"): Project {
+export function flowToProject({ name, targets, nodes, edges, workload, savedPositions }: FlowProject, mode: "save" | "traffic" = "save"): Project {
   return {
     version: 3,
     name,
@@ -67,8 +74,8 @@ export function flowToProject({ name, targets, nodes, edges, workload }: FlowPro
       id,
       ...settings,
       kind: componentKind,
-      x: Math.round(position.x),
-      y: Math.round(position.y),
+      x: savedPositions?.get(id)?.x ?? Math.round(position.x),
+      y: savedPositions?.get(id)?.y ?? Math.round(position.y),
     })),
     edges: edges.map(({ id, savedId, source, target, data }) => ({
       id: mode === "traffic" ? id : savedId ?? id, source, target, ...data,

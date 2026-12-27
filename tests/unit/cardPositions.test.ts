@@ -58,7 +58,9 @@ it("leaves valid cards alone and only opens the missing gap in a tight row or co
 });
 
 it("settles collisions deterministically in one pass, including 200 identical positions", () => {
-  check(Array.from({ length: 200 }, (_, i) => card(String(i), 0, 0)));
+  const pile = check(Array.from({ length: 200 }, (_, i) => card(String(i), 0, 0)));
+  // A compact grid instead of a single row or column thousands of pixels away.
+  expect(Math.max(...pile.map(p => Math.max(p.x, p.y)))).toBeLessThan(4000);
   for (let seed = 1; seed <= 30; seed++) {
     check(Array.from({ length: 40 }, (_, i) =>
       card(String(i), ((i * 157 * seed) % 1300) - 600.2, (i * i * seed) % 580 - 200.6)));

@@ -158,8 +158,9 @@ test("dragging among twenty connected parts has no task above 50 ms", async ({ p
   });
   await page.mouse.down();
   await page.mouse.move(box.x + 110, box.y + 100, { steps: 40 });
-  await page.mouse.up();
   expect((await card.boundingBox())!.x).toBeGreaterThan(box.x);
+  await page.mouse.up();
+  expect((await card.boundingBox())!.x).toBeCloseTo(box.x);
   expect(await monitor.evaluate(stop => stop().filter(t => t > 50))).toEqual([]);
 });
 

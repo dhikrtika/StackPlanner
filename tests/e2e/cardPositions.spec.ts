@@ -13,9 +13,9 @@ const project = {
 };
 const original = JSON.stringify(project);
 const saved = (page: Page) => page.evaluate(k => localStorage.getItem(k), key);
-const card = (page: Page, id: string) => page.locator('.react-flow__node[data-id="' + id + '"]');
-const view = (page: Page) => page.locator(".react-flow__viewport").evaluate(el => getComputedStyle(el).transform);
-const positions = (page: Page) => page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(el => {
+const card = (page: Page, id: string) => page.locator('.react-flow__node[data-id="' + id + '"]:visible');
+const view = (page: Page) => page.locator(".react-flow__viewport:visible").evaluate(el => getComputedStyle(el).transform);
+const positions = (page: Page) => page.locator(".react-flow__node:visible").evaluateAll(nodes => nodes.map(el => {
   const m = new DOMMatrix(getComputedStyle(el).transform);
   return [m.e, m.f];
 }));
