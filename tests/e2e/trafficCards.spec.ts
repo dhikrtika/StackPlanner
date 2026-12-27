@@ -1022,15 +1022,45 @@ test("three frontends share the free invocation limit without phantom overage", 
 });
 
 test("fractional peak and positive sub-cent bill stay readable", async ({ page }) => {
-  await open(page, { ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 1.5, price: 0.003 }], edges: [],
+  await open(page, { ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 1.5, price: 0.009 }], edges: [],
     workload: { ...nineParts.workload, dau: 129600, requestsPerUser: 1, peakFactor: 1 } });
   const card = node(page, "frontend");
   await expect(page.getByTestId("summary-total")).toHaveText("<$0.01");
   await expect(page.getByTestId("total-cost").getByRole("img")).toHaveAccessibleName("less than one cent");
+  await card.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Receives 1.5 requests per second at peak.");
   await card.click();
   await expect.soft(page.getByTestId("inspector")).toContainText("1.5 of 1.5 requests per second");
   await expect.soft(card).toHaveAccessibleName(/less than one cent a month/);
   for (const id of ["node-cost", "total-cost", "inspector"]) {
     await expect.soft(page.getByTestId(id)).toContainText("<$0.01");
   }
+});
+
+test("the panel deducts only the used credit and multiplies the per-unit price", async ({ page }) => {
+  await open(page, {
+    ...nineParts, workload: { ...nineParts.workload, dau: 100000, requestsPerUser: 1 },
+    nodes: [nineParts.nodes[0], { id: "fn", kind: "serverless", service: "vercel-functions",
+      plan: "paid", units: 2, label: "Functions", x: 350, y: 100 }],
+    edges: [{ id: "in", source: "frontend", target: "fn" }],
+  });
+  await node(page, "fn").click();
+  const formula = page.getByLabel("Where this number comes from");
+  await expect(formula).toBeVisible();
+  const text = await formula.textContent();
+  expect.soft(text).toContain("Function invocations usage$0.90");
+  expect.soft(text).toContain("Included usage credit−$0.90");
+  expect.soft(text).toContain("2 units × $20.00$40.00");
+});
+
+test("three units show a clean speed limit throughout the canvas", async ({ page }) => {
+  await open(page, { ...nineParts, nodes: [{ ...nineParts.nodes[0], capacity: 1.1, units: 3 }], edges: [],
+    workload: { ...nineParts.workload, dau: 100000, requestsPerUser: 288, peakFactor: 1 } });
+  const card = node(page, "frontend");
+  await expect.soft(page.getByTestId("inspector")).toContainText("limit of 3.3 requests per second");
+  await card.hover();
+  await expect.soft(page.getByRole("tooltip")).toContainText("of 3.3 requests per second");
+  await expect.soft(page.getByRole("tooltip")).toContainText("Receives 333.3 requests per second at peak.");
+  await card.click();
+  await expect(page.getByTestId("inspector")).toContainText("333.3 of 3.3 requests per second");
 });
