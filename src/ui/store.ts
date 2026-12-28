@@ -214,8 +214,8 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       onNodesChange: (changes, grabbed) => {
         const previous = get().nodes;
         let nodes = changes.applyTo(previous);
-        const moves = changes.getByType("position");
-        if (!moves.length) return set({ nodes });
+        if (!changes.getByType("position").length && !changes.getByType("update").length &&
+          !changes.getByType("replace").length) return set({ nodes });
         // Only a transition out of dragging is a release. Arrow keys send
         // dragging=false too, and must commit without snapping.
         const released = new Set(previous.filter(n => n.dragging && changes.getForNode(n.id)
@@ -223,9 +223,9 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         nodes = snapReleased(nodes, released, grabbed);
         // The first actual move adopts the whole visible layout, including
         // when the page closes before a pointer release.
-        const moved = get().savedPositions && moves.some(({ id, position }) => {
-          const before = previous.find(n => n.id === id)?.position;
-          return position && before && (position.x !== before.x || position.y !== before.y);
+        const moved = get().savedPositions && nodes.some(({ id, position }, i) => {
+          const before = previous[i]?.id === id ? previous[i].position : previous.find(n => n.id === id)?.position;
+          return before && (position.x !== before.x || position.y !== before.y);
         });
         set({ nodes, ...(moved && { savedPositions: undefined }) });
       },
