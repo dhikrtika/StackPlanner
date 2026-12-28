@@ -30,7 +30,9 @@ for (const project of [nineParts, twenty]) {
       for (const target of [0.56, 0.64, 0.65, 1, 1.5]) {
         const errors = await page.locator(".react-flow__pane").evaluate(async (pane, { target, edges }) => {
           const scale = () => new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")!).transform).a;
+          const bounds = pane.getBoundingClientRect();
           pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true,
+            clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2,
             deltaY: -500 * Math.log2(target / scale()) }));
           await new Promise(requestAnimationFrame);
           const errors: string[] = [];
@@ -77,6 +79,10 @@ for (const project of [nineParts, twenty]) {
           }
           return errors;
         }, { target, edges: project.edges });
+        if (process.env.LINE_SHOTS && target !== 0.64) {
+          await page.screenshot({ path: process.env.LINE_SHOTS + "/" + project.nodes.length +
+            (shared ? "-shared" : "") + "-" + Math.round(target * 100) + ".png" });
+        }
         expect(errors, String(target)).toEqual([]);
       }
     });

@@ -6,7 +6,7 @@ import {
 } from "@xyflow/react";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { cardSize, fitCards, minimumZoom } from "./cardZoom";
-import { createRouting, roundedPath, type LineGeometry } from "./edgeStyle";
+import { createRouting, roundedPath, strokePaths, type LineGeometry } from "./edgeStyle";
 import type { FlowEdge, FlowNode } from "./flowMapping";
 import { FitIcon } from "./icons";
 import { kindName } from "./nodes/KindIcon";
@@ -20,10 +20,15 @@ function CardEdge({ id, data }: EdgeProps<DisplayEdge>) {
   if (!data?.line) return null;
   const { points, arrow, zoom, clearance } = data.line;
   const { x, y } = points[points.length - 1];
-  const length = 7 / zoom + 0.7, half = 0.72 * length;
+  const { length, strokes } = strokePaths(data.line);
+  const half = 0.72 * length;
   return (
     <>
-      <BaseEdge id={id} path={roundedPath(points, zoom, clearance)} style={{ strokeWidth: 1 }} />
+      <BaseEdge id={id} path={roundedPath(points, zoom, clearance)} style={{ strokeOpacity: 0 }} />
+      {strokes.map(({ path, width }, i) => (
+        <path key={i} className="traffic-line" d={path} strokeWidth={width / zoom}
+          strokeLinecap="round" fill="none" pointerEvents="none" />
+      ))}
       {arrow && <polygon points={`${x},${y} ${x - length},${y - half} ${x - length},${y + half}`}
         fill="var(--xy-edge-stroke)" />}
     </>
@@ -37,6 +42,11 @@ export function createDisplayEdges() {
     const cached = cache.get(edge);
     const a = cached?.data.line, b = lines.get(edge.id);
     if (cached && a && b && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
+      a.pieces.length === b.pieces.length && a.pieces.every((piece, i) => {
+        const other = b.pieces[i];
+        return piece.width === other.width && piece.points.length === other.points.length &&
+          piece.points.every((p, j) => p.x === other.points[j].x && p.y === other.points[j].y);
+      }) &&
       (a.points === b.points || (a.points.length === b.points.length &&
         a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y)))) return cached;
     const displayed = { ...edge, data: { ...edge.data, line: b } };
@@ -125,7 +135,12 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     if (zoom < minZoom) void zoomTo(minZoom);
   }, [minZoom, zoom, zoomTo]);
 
-  const { cards: results } = useTraffic();
+  const { cards: results, result } = useTraffic();
+  const peaks = useMemo(() => {
+    const rates = new Map<string, number>();
+    for (const line of result?.lines ?? []) if (line.id !== undefined) rates.set(line.id, line.peak.total);
+    return rates;
+  }, [result]);
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
   const display = useMemo(() => createDisplayNodes(results), [results]);
@@ -137,7 +152,7 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
       Array.from(route(settled, props.edges, floor).lines.values()).flatMap(line => line.points) : undefined);
     if (fitted) void setViewport(fitted);
   };
-  const drawing = useMemo(() => route(nodes, props.edges, zoom), [route, nodes, props.edges, zoom]);
+  const drawing = useMemo(() => route(nodes, props.edges, zoom, peaks), [route, nodes, props.edges, zoom, peaks]);
   // Every move during this gesture compares against the last committed layout.
   useLayoutEffect(() => {
     if (nodes === settled) drawing.commit();

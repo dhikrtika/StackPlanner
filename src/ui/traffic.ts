@@ -13,7 +13,7 @@ export function rateLabel(rate: number) {
   return (rate > 0 && rate < 1 ? "<1" : rate >= 10000 ? formatShortCount(rate) : formatCount(rate)) + "/s";
 }
 
-function cleanRate(rate: number) {
+export function cleanRate(rate: number) {
   return Number(rate.toPrecision(15));
 }
 
