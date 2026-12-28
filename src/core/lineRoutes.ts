@@ -103,8 +103,9 @@ function findPath(xs: Lane[], ys: Lane[], a: Point, b: Point, edge: Edge, pad: n
 function grid(cards: readonly Card[], w: number, h: number, gap: number, extra: Lane[] = [], reserve = true) {
   const offsets = [1, 2, 3, 4];
   const around = (v: number, size: number) => offsets.flatMap(k => [v - k * gap, v + size + k * gap]);
-  const xs = lanes(cards.flatMap(p => around(p.x, w)));
-  const ys = lanes(cards.flatMap(p => [p.y + h / 2, ...around(p.y, h)]));
+  // Aligned cards contribute identical lane candidates but separate obstacles.
+  const xs = lanes([...new Set(cards.map(p => p.x))].flatMap(x => around(x, w)));
+  const ys = lanes([...new Set(cards.map(p => p.y))].flatMap(y => [y + h / 2, ...around(y, h)]));
   const rows = ys.concat(extra);
   for (const p of cards) {
     // Keep a vertical exit and entry beside each port for later lines.

@@ -13,8 +13,8 @@ async function open(page: Page, data: unknown) {
 
 for (const project of [nineParts, twenty, busy]) {
   for (const shared of [false, true]) {
-    test(`${project.nodes.length} parts in ${shared ? "shared view" : "builder"} avoid every card`, async ({ page, request }, info) => {
-      await page.setViewportSize({ width: project !== nineParts ? 2400 : 1640, height: 940 });
+    test(`${project === busy ? "busy " : ""}${project.nodes.length} parts in ${shared ? "shared view" : "builder"} avoid every card`, async ({ page, request }, info) => {
+      await page.setViewportSize({ width: project === busy ? 2400 : project === twenty ? 2200 : 1640, height: 940 });
       if (shared) {
         const id = (project === busy ? "BusyXX" : "Routes") + String(project.nodes.length).padStart(2, "0");
         expect((await request.put(info.config.metadata.fakeURL + "/fixture",
@@ -222,4 +222,45 @@ test("the sample opening has flat ends and remains selectable", async ({ page })
   expect(size).toBeCloseTo(10);
   await page.mouse.click(x, y);
   await expect(edge).toHaveClass(/selected/);
+});
+
+test("a drag moves the opening on a stationary route and deleting the crossing closes it", async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 940 });
+  await open(page, nineParts);
+  const owner = page.locator('.react-flow__edge[data-id="server1-queue"]');
+  const stroke = owner.locator(".traffic-line").last();
+  const path = owner.locator(paths);
+  const original = await path.getAttribute("d");
+  const before = await stroke.getAttribute("d");
+  const card = (await page.locator('.react-flow__node[data-id="server2"]').boundingBox())!;
+  await page.mouse.move(card.x + 40, card.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 40, card.y + 6, { steps: 4 });
+  await expect(stroke).not.toHaveAttribute("d", before!);
+  await expect(stroke).toHaveAttribute("d", / M/);
+  expect(await path.getAttribute("d")).toBe(original);
+  await page.mouse.up();
+  const crossing = page.locator('.react-flow__edge[data-id="server2-cache"]');
+  await crossing.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Delete");
+  await expect(crossing).toHaveCount(0);
+  await expect(stroke).not.toHaveAttribute("d", / M/);
+});
+
+test("shared and editable views draw identical busy strokes at 100%", async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 2600, height: 1120 });
+  const drawing = async () => {
+    await expect(page.locator(paths)).toHaveCount(30);
+    await page.getByRole("button", { name: /fit view/i }).click();
+    await expect(page.locator(".react-flow__viewport")).toHaveCSS("transform", /^matrix\(1, 0, 0, 1,/);
+    return page.locator(".traffic-line").evaluateAll(els => els.map(el =>
+      [el.getAttribute("d"), el.getAttribute("stroke-width"), el.getAttribute("stroke-linecap")]));
+  };
+  await open(page, busy);
+  const builder = await drawing();
+  expect((await request.put(info.config.metadata.fakeURL + "/fixture",
+    { data: { id: "BusyPair", data: busy, failures: 0 } })).ok()).toBe(true);
+  await page.goto("/p/BusyPair");
+  expect(await drawing()).toEqual(builder);
 });

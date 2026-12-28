@@ -1,10 +1,11 @@
 import { fallbackRouter, lineRoutes } from "@/core/lineRoutes";
+import { arrowLength, cutCrossings, type Gap } from "./crossings";
 import { cleanRate } from "./traffic";
 import { cardSize } from "./cardZoom";
 import type { FlowEdge, FlowNode } from "./flowMapping";
 
 type Point = { x: number; y: number };
-type Piece = { points: Point[]; width: number };
+type Piece = { points: Point[]; width: number; gaps?: Gap[] };
 export type LineGeometry = { pieces: Piece[]; points: Point[]; arrow: boolean; zoom: number; clearance?: number };
 type Layout = ReturnType<typeof lineRoutes>;
 
@@ -57,7 +58,7 @@ export function roundedPath(points: Point[], zoom: number, clearance = Infinity)
 }
 
 export function strokePaths({ pieces, zoom, clearance = Infinity }: LineGeometry) {
-  const length = (7 + 0.7 * pieces.at(-1)!.width) / zoom;
+  const length = arrowLength(pieces.at(-1)!.width) / zoom;
   // End every incoming stroke inside the filled triangle, including non-arrow owners.
   return { length, strokes: paths(pieces, zoom, clearance, length * 0.55) };
 }
@@ -68,17 +69,26 @@ function paths(pieces: Piece[], zoom: number, clearance: number, inset: number) 
   const strokes: { width: number; path: string }[] = [];
   const first = pieces[0].points[0];
   let path = `M${first.x} ${first.y}`;
-  for (const [index, { points, width }] of pieces.entries()) {
+  for (const [index, { points, width, gaps }] of pieces.entries()) {
     const next = pieces[index + 1];
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i], c = points[i + 1] ?? next?.points[1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const cuts = gaps?.filter(g => g.segment === i);
+      if (cuts?.length) {
+        const at = (d: number) => `${a.x + Math.sign(dx) * d} ${a.y + Math.sign(dy) * d}`;
+        for (const gap of cuts) path += ` L${at(gap.from)} M${at(gap.to)}`;
+      }
       if (!c) {
         path += ` L${inset ? Math.max(a.x, b.x - inset) : b.x} ${b.y}`;
         break;
       }
-      const dx = b.x - a.x, dy = b.y - a.y, ex = c.x - b.x, ey = c.y - b.y;
+      const ex = c.x - b.x, ey = c.y - b.y;
       const turn = dx * ey - dy * ex;
-      const r = turn ? Math.min(radius, Math.hypot(dx, dy) / 2, Math.hypot(ex, ey) / 2) : 0;
+      const upcoming = i + 1 < points.length ? gaps?.find(g => g.segment === i + 1) : next?.gaps?.find(g => g.segment === 1);
+      const distance = Math.abs(dx || dy);
+      const r = turn ? Math.min(radius, distance / 2, Math.abs(ex || ey) / 2,
+        distance - (cuts?.at(-1)?.to ?? 0), upcoming?.from ?? Infinity) : 0;
       const before = `${b.x - Math.sign(dx) * r} ${b.y - Math.sign(dy) * r}`;
       const after = `${b.x + Math.sign(ex) * r} ${b.y + Math.sign(ey) * r}`;
       const arc = r ? ` A${r} ${r} 0 0 ${turn > 0 ? 1 : 0} ${after}` : "";
@@ -163,6 +173,7 @@ export function createRouting() {
       lines.set(edge.id, { pieces, points, clearance, arrow: !targets.has(edge.target), zoom });
       targets.add(edge.target);
     }
+    cutCrossings(lines.values());
     return { lines, commit() {
       rest = { cards, edges };
       settled.set(size.small, { rest, layout });

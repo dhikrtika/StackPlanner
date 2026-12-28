@@ -18,7 +18,7 @@ type DisplayEdge = FlowEdge & { data: { line?: LineGeometry } };
 
 function CardEdge({ id, data }: EdgeProps<DisplayEdge>) {
   if (!data?.line) return null;
-  const { points, arrow, zoom, clearance } = data.line;
+  const { points, pieces, arrow, zoom, clearance } = data.line;
   const { x, y } = points[points.length - 1];
   const { length, strokes } = strokePaths(data.line);
   const half = 0.72 * length;
@@ -27,7 +27,7 @@ function CardEdge({ id, data }: EdgeProps<DisplayEdge>) {
       <BaseEdge id={id} path={roundedPath(points, zoom, clearance)} style={{ strokeOpacity: 0 }} />
       {strokes.map(({ path, width }, i) => (
         <path key={i} className="traffic-line" d={path} strokeWidth={width / zoom}
-          strokeLinecap="round" fill="none" pointerEvents="none" />
+          strokeLinecap={pieces[i].gaps ? "butt" : "round"} fill="none" pointerEvents="none" />
       ))}
       {arrow && <polygon points={`${x},${y} ${x - length},${y - half} ${x - length},${y + half}`}
         fill="var(--xy-edge-stroke)" />}
@@ -44,7 +44,11 @@ export function createDisplayEdges() {
     if (cached && a && b && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
       a.pieces.length === b.pieces.length && a.pieces.every((piece, i) => {
         const other = b.pieces[i];
-        return piece.width === other.width && piece.points.length === other.points.length &&
+        return piece.width === other.width && piece.gaps?.length === other.gaps?.length &&
+          (!piece.gaps || piece.gaps.every((g, k) => {
+            const gap = other.gaps![k];
+            return g.segment === gap.segment && g.from === gap.from && g.to === gap.to;
+          })) && piece.points.length === other.points.length &&
           piece.points.every((p, j) => p.x === other.points[j].x && p.y === other.points[j].y);
       }) &&
       (a.points === b.points || (a.points.length === b.points.length &&

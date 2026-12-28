@@ -241,3 +241,14 @@ it("reserves the middle card's exit for its own line", () => {
   expect(routes.get("across")!.points[1].x).toBeGreaterThan(exit);
   expect(routes.get("own")!.points[1].x).toBeCloseTo(exit);
 });
+
+it("aligned cards sharing lane coordinates still block each individual row and column", () => {
+  const nodes = Array.from({ length: 16 }, (_, i) => ({
+    id: String(i), x: (i % 4) * 420, y: Math.floor(i / 4) * 210,
+  }));
+  const edges = [{ id: "across", source: "0", target: "3" }, { id: "back", source: "15", target: "4" }];
+  for (const z of [0.56, 0.65, 1]) {
+    inspect({ nodes, edges }, z);
+    expect(run({ nodes, edges }, z)).toEqual(run({ nodes: [...nodes].reverse(), edges }, z));
+  }
+});

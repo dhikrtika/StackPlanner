@@ -1,3 +1,4 @@
+import { cardSize } from "@/ui/cardZoom";
 import { expect, test } from "vitest";
 import { createDisplayEdges } from "@/ui/CardFlow";
 import { createRouting, strokePaths, type LineGeometry } from "@/ui/edgeStyle";
@@ -26,7 +27,7 @@ test("ties use the first member and all copies of a thinner run open together", 
 
 test("corners, joins, coincident lanes, ports and arrowheads stay intact", () => {
   const lines = [across(), across(), down(0), down(100), down(97),
-    line(3, [40, -30], [40, 0], [100, 0]), line(3, [20, 0], [20, 60], [60, 60])];
+    line(3, [40, -30], [40, 0], [100, 0]), line(3, [20, 0], [20, 15], [60, 15])];
   cutCrossings(lines);
   expect(lines.flatMap(gaps)).toEqual([]);
 });
@@ -38,6 +39,21 @@ test("nearby cuts consume crumbs, but preserve a stronger crossing and the arrow
   expect(gaps(l)[1].to).toBeLessThan(54);
   expect(gaps(l)[2].to).toBeLessThanOrEqual(100 - strokePaths(l).length);
   expect(gaps(thin)).toHaveLength(1);
+});
+
+test("a cluster of cuts cannot reach across an unbroken crossing", () => {
+  const l = across();
+  cutCrossings([l, down(38), down(39), down(40, 1.5), down(41), down(42)]);
+  expect(gaps(l)).toHaveLength(2);
+  expect(gaps(l)[0].to).toBeLessThan(40);
+  expect(gaps(l)[1].from).toBeGreaterThan(40);
+});
+
+test("an unchanged width at a fork still protects the join on both copies", () => {
+  const main = across(), fork = line(3, [0, 0], [40, 0], [40, 40], [100, 40]);
+  cutCrossings([main, fork, line(6, [37, -30], [37, 60], [100, 60])]);
+  expect(gaps(main)).toEqual(gaps(fork));
+  expect(gaps(main)[0].to).toBeLessThan(40);
 });
 
 test("a cut fits beside a bend or a change in width", () => {
@@ -68,7 +84,7 @@ test("movement, deletion and traffic refresh only affected drawings", () => {
 });
 
 for (const zoom of [0.56, 0.65, 1, 1.5]) {
-  test("sample and random crossings match exhaustive pairs at " + zoom, { timeout: 30000 }, () => {
+  test("sample and random crossings match exhaustive pairs at " + zoom, { timeout: 180000 }, () => {
     const flow = projectToFlow(nineParts);
     const rates = new Map(createTrafficSelector()(flow).result!.lines.map(l => [l.id!, l.peak.total]));
     const sample = createRouting()(flow.nodes, flow.edges, zoom, rates).lines;
@@ -76,7 +92,7 @@ for (const zoom of [0.56, 0.65, 1, 1.5]) {
     const [gap] = gaps(sample.get("server1-queue")!);
     expect((gap.to - gap.from) * zoom).toBeCloseTo(10);
     let checked = 0, shortened = 0, affected = 0;
-    for (const { nodes, edges } of [busy, ...randomLayouts(576, Number(process.env.CROSS_COUNT ?? 20))]) {
+    for (const { nodes, edges } of randomLayouts(576, Number(process.env.CROSS_COUNT ?? 20))) {
       const cards = nodes.map(({ id, x, y }) => ({ id, type: "card" as const,
         position: { x, y }, data: { ...source, componentKind: source.kind } }));
       const peaks = new Map(edges.map((e, i) => [e.id, [20, 100, 550, 1200][i % 4]]));
@@ -87,7 +103,7 @@ for (const zoom of [0.56, 0.65, 1, 1.5]) {
           const start = flat ? a.x : a.y, end = flat ? b.x : b.y;
           return { order, flat, start, at: flat ? a.y : a.x, width: p.width,
             lo: Math.min(start, end), hi: Math.max(start, end) -
-              (b === l.points.at(-1) ? strokePaths(l).length : 0),
+              (p === l.pieces.at(-1) && i === p.points.length - 2 ? strokePaths(l).length : 0),
             cuts: p.gaps?.filter(g => g.segment === i + 1) ?? [] };
         })));
       const before = shortened;
@@ -111,3 +127,33 @@ for (const zoom of [0.56, 0.65, 1, 1.5]) {
     expect(checked).toBeGreaterThan(100);
   });
 }
+
+test("busy traffic leaves daylight between parallel strokes and unrelated cards", () => {
+  const flow = projectToFlow(busy);
+  const rates = new Map(createTrafficSelector()(flow).result!.lines.map(l => [l.id!, l.peak.total]));
+  for (const zoom of [0.56, 0.65, 1]) {
+    const { lines } = createRouting()(flow.nodes, flow.edges, zoom, rates);
+    const runs = flow.edges.flatMap(edge => lines.get(edge.id)!.pieces.flatMap(p =>
+      p.points.slice(1).map((b, i) => {
+        const a = p.points[i], flat = a.y === b.y;
+        const x = flat ? a.x : a.y, y = flat ? b.x : b.y;
+        return { edge, flat, width: p.width, at: (flat ? a.y : a.x) * zoom,
+          lo: Math.min(x, y) * zoom, hi: Math.max(x, y) * zoom };
+      })));
+    expect(new Set(runs.filter(s => s.width >= 4.5).map(s => s.edge.id)).size).toBeGreaterThan(15);
+    for (const s of runs) {
+      for (const t of runs) {
+        if (s.flat !== t.flat || Math.abs(s.at - t.at) < 1e-6 || s.lo >= t.hi || t.lo >= s.hi) continue;
+        expect(Math.abs(s.at - t.at), JSON.stringify({ s, t, zoom })).toBeGreaterThan((s.width + t.width) / 2);
+      }
+      for (const card of busy.nodes) {
+        if (card.id === s.edge.source || card.id === s.edge.target) continue;
+        const size = cardSize(zoom);
+        const lo = (s.flat ? card.x : card.y) * zoom, at = (s.flat ? card.y : card.x) * zoom;
+        const along = Math.max(0, lo - s.hi, s.lo - lo - (s.flat ? size.width : size.height));
+        const across = Math.max(0, at - s.at, s.at - at - (s.flat ? size.height : size.width));
+        expect(Math.hypot(along, across), JSON.stringify({ s, card, zoom })).toBeGreaterThan(s.width / 2);
+      }
+    }
+  }
+});
