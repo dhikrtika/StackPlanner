@@ -1171,3 +1171,15 @@ it("saves two successive additions at the visible places with ordinary IDs", () 
   reload.getState().hydrate();
   expect(reload.getState().nodes).toEqual(state.nodes);
 });
+
+it("keeps the saved coordinates of a free drop when another part is clicked", () => {
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(shared) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  const drop = { x: 750.25, y: 60.75 };
+  store.getState().addNode("database", drop);
+  expect(store.getState().nodes[1].position).toEqual(drop);
+  const before = savedProject(storage).nodes;
+  store.getState().addNode("llm");
+  expect(savedProject(storage).nodes.slice(0, 2)).toEqual(before);
+});

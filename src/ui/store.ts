@@ -4,7 +4,7 @@ import { CARD_STEP, snapOffset, tooClose } from "@/core/cardPositions";
 import { emptyProject, generateProjectId, kindForService, parseProject, serializeProject } from "@/core/project";
 import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
-import { flowToProject, PLACED_PREFIX, projectToFlow, sameInputs, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
+import { flowToProject, projectToFlow, sameInputs, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -223,11 +223,11 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         nodes = snapReleased(nodes, released, grabbed);
         // The first actual move adopts the whole visible layout, including
         // when the page closes before a pointer release.
-        const moved = get().savedPositions && moves.some(({ id, position }) => {
+        const moved = (get().savedPositions || get().preserveFractions) && moves.some(({ id, position }) => {
           const before = previous.find(n => n.id === id)?.position;
           return position && before && (position.x !== before.x || position.y !== before.y);
         });
-        set({ nodes, ...(moved && { savedPositions: undefined }) });
+        set({ nodes, ...(moved && { savedPositions: undefined, preserveFractions: false }) });
       },
       onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
@@ -237,26 +237,16 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
       },
 
       addNode: (kind, position) => {
-        const { nodes, savedPositions } = get();
-        const spread = nodes.some(({ id, position }) => {
-          const saved = savedPositions?.get(id);
-          return saved && (saved.x !== position.x || saved.y !== position.y);
-        });
+        const { nodes } = get();
         const offset = position && snapOffset([position], nodes.map(n => n.position));
         const node: FlowNode = {
-          id: spread ? PLACED_PREFIX + generateProjectId() : newElementId("n"),
+          id: newElementId("n"),
           type: "card",
           position: position && offset
             ? { x: position.x + offset.x, y: position.y + offset.y } : nextClickPosition(nodes),
           data: { kind, componentKind: kindForService(kind, null), label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
-        // Rounding a drop against a fractional neighbor can close an exact gap.
-        const rounded = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
-        const preserve = savedPositions && nodes.some(n => tooClose(n.position, rounded));
-        set({
-          nodes: [...nodes, node],
-          savedPositions: preserve ? new Map(savedPositions).set(node.id, node.position) : savedPositions,
-        });
+        set({ nodes: [...nodes, node], savedPositions: undefined });
       },
 
       setService: (nodeId, service) =>

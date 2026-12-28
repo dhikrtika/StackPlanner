@@ -1,5 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
-import { spreadCards, tooClose } from "@/core/cardPositions";
+import { spreadCards } from "@/core/cardPositions";
 import type { ComponentKind, NodeKind, Project, ProjectEdge, ProjectNode } from "@/shared/types";
 
 const look: Record<ComponentKind, NodeKind> = {
@@ -17,6 +17,7 @@ export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">> & { s
 export interface FlowProject extends Pick<Project, "name" | "targets" | "workload"> {
   nodes: FlowNode[];
   edges: FlowEdge[];
+  preserveFractions?: boolean;
   savedPositions?: Map<string, FlowNode["position"]>;
 }
 
@@ -31,28 +32,11 @@ export function sameInputs(a: FlowProject, b: FlowProject) {
     }));
 }
 
-// A drop can occupy a hidden original position. Identify additions made
-// against the spread layout without changing the file format or any old ID.
-export const PLACED_PREFIX = "n_placed_";
-
-function displayPositions(cards: { id: string; x: number; y: number }[]) {
-  const original = cards.filter(c => !c.id.startsWith(PLACED_PREFIX));
-  const displayed = spreadCards(original);
-  if (original.length === cards.length) return displayed;
-  for (const { id, x, y } of cards) {
-    if (displayed.has(id)) continue;
-    // A later move or import may have invalidated the placement.
-    for (const p of displayed.values()) if (tooClose(p, { x, y })) return spreadCards(cards);
-    displayed.set(id, { x, y });
-  }
-  return displayed;
-}
-
 export function projectToFlow(project: Project, converted = false): FlowProject {
   // The v1/v2 upgrade has always rounded positions. Preserve v3 exactly.
   const cards = project.nodes.map(({ id, x, y }) =>
     converted ? { id, x: Math.round(x), y: Math.round(y) } : { id, x, y });
-  const displayed = displayPositions(cards);
+  const displayed = spreadCards(cards);
   // Reserve even later IDs before assigning replacements for repeated IDs in old saves.
   const reserved = new Set(project.edges.map(edge => edge.id));
   const seen = new Set<string>();
@@ -60,6 +44,8 @@ export function projectToFlow(project: Project, converted = false): FlowProject 
   return {
     name: project.name,
     targets: { ...project.targets },
+    // Keep imported fractions after additions. Rounding could move a neighbor or close an exact gap.
+    preserveFractions: cards.some(({ x, y }) => !Number.isInteger(x) || !Number.isInteger(y)),
     savedPositions: new Map(cards.map(({ id, x, y }) => [id, { x, y }])),
     nodes: project.nodes.map(({ id, x: _x, y: _y, kind, ...settings }) => ({
       id,
@@ -82,7 +68,7 @@ export function projectToFlow(project: Project, converted = false): FlowProject 
 }
 
 /** Keeps only the domain fields; drops measured/selected/dragging and other React Flow state. */
-export function flowToProject({ name, targets, nodes, edges, workload, savedPositions }: FlowProject, mode: "save" | "traffic" = "save"): Project {
+export function flowToProject({ name, targets, nodes, edges, workload, savedPositions, preserveFractions }: FlowProject, mode: "save" | "traffic" = "save"): Project {
   return {
     version: 3,
     name,
@@ -91,8 +77,8 @@ export function flowToProject({ name, targets, nodes, edges, workload, savedPosi
       id,
       ...settings,
       kind: componentKind,
-      x: savedPositions?.get(id)?.x ?? Math.round(position.x),
-      y: savedPositions?.get(id)?.y ?? Math.round(position.y),
+      x: savedPositions?.get(id)?.x ?? (preserveFractions ? position.x : Math.round(position.x)),
+      y: savedPositions?.get(id)?.y ?? (preserveFractions ? position.y : Math.round(position.y)),
     })),
     edges: edges.map(({ id, savedId, source, target, data }) => ({
       id: mode === "traffic" ? id : savedId ?? id, source, target, ...data,
