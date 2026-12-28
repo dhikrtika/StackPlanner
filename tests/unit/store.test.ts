@@ -1,6 +1,6 @@
 import { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
-import { tooClose } from "@/core/cardPositions";
+import * as placement from "@/core/cardPositions";
 import { isValidProjectId, serializeProject, validateProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import type { Project } from "@/shared/types";
@@ -1106,7 +1106,7 @@ function checkReload(points: { x: number; y: number }[], drop?: { x: number; y: 
   store.getState().addNode("database", drop);
   const visible = store.getState().nodes;
   const added = visible.at(-1)!;
-  expect(visible.slice(0, -1).some(n => tooClose(n.position, added.position))).toBe(false);
+  expect(visible.slice(0, -1).some(n => placement.tooClose(n.position, added.position))).toBe(false);
   expect(savedProject(storage).nodes.slice(0, nodes.length)).toEqual(
     nodes.map((n, i) => ({ ...n, ...visible[i].position })));
   const reload = createCanvasStore(storage);
@@ -1191,4 +1191,30 @@ it("keeps the saved coordinates of a free drop when another part is clicked", ()
   const before = savedProject(storage).nodes;
   store.getState().addNode("llm");
   expect(savedProject(storage).nodes.slice(0, 2)).toEqual(before);
+});
+
+it.each([-1, 1])("bounds drop corrections near huge coordinates in direction %i", direction => {
+  // At these magnitudes the nearest representable gap can be less than 166.
+  const nodes = [2e16 + 4, 3e16 + 4, 1e17].map((y, i) => ({
+    ...shared.nodes[0], id: String(i), x: i * 400, y,
+  }));
+  const original = serializeProject({ ...shared, nodes });
+  const close = placement.tooClose;
+  using collision = vi.spyOn(placement, "tooClose");
+  for (const { x, y } of nodes) {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: original });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    // Fail synchronously even if the correction loop never makes progress.
+    let checks = 0;
+    collision.mockImplementation((a, b) => {
+      if (++checks > nodes.length ** 2) throw Error("Drop exceeded one scan per existing card");
+      return close(a, b);
+    });
+    store.getState().addNode("database", { x, y: y + direction * 64 });
+    const after = savedProject(storage).nodes;
+    expect(after).toHaveLength(nodes.length + 1);
+    expect(after.slice(0, -1)).toEqual(nodes);
+    expect((after.at(-1)!.y - y) * direction).toBeGreaterThan(0);
+  }
 });
