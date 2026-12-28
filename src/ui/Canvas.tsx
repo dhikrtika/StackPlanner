@@ -49,6 +49,10 @@ export function Canvas() {
         onNodeDragStart={(_, node) => { grabbed.current = node.id; }}
         onNodeDragStop={() => { grabbed.current = undefined; }}
         onNodesChange={changes => {
+          // Deleting a held card can skip onNodeDragStop.
+          if (grabbed.current !== undefined && changes.getByType("remove").some(n => n.id === grabbed.current)) {
+            grabbed.current = undefined;
+          }
           // React Flow drops the first movement with a nonzero threshold.
           // Keep its press origin and ignore jitter until a real drag starts.
           const move = changes.getByType("position")[0];

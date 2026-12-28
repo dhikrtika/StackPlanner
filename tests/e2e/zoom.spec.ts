@@ -127,7 +127,11 @@ for (const z of [0.56, 0.8, 1.5]) {
     await expect(cards(page)).toHaveCount(3);
     const dropped = (await cards(page).last().boundingBox())!;
     expect(dropped.x).toBeCloseTo(column.x, 1);
-    expect(dropped.y - bounds.y).toBeCloseTo(target.y, 1);
+    const top = await page.locator(".react-flow__viewport").evaluate(el =>
+      new DOMMatrix(getComputedStyle(el).transform).f);
+    const y = Math.round((target.y - top) / z);
+    expect(dropped.y - bounds.y).toBeCloseTo(top + y * z, 1);
+    expect(JSON.parse(await saved(page)).nodes[2].y).toBe(y);
   });
 }
 
@@ -485,7 +489,9 @@ for (const drop of [false, true]) {
     await expect(cards(page)).toHaveCount(2);
     expect(await scale(page)).toBeCloseTo(0.56);
     const box = (await cards(page).last().boundingBox())!;
-    expect(box.x - bounds.x).toBeCloseTo(drop ? target.x : 3.5, 1);
+    const dx = Math.round((bounds.x + target.x - first.x) / 0.56);
+    if (drop) expect(box.x - first.x).toBeCloseTo(dx * 0.56, 1);
+    else expect(box.x - bounds.x).toBeCloseTo(3.5, 1);
     expect(box.y - first.y).toBeCloseTo(166 * 0.56, 1);
     const nodes = JSON.parse(await saved(page)).nodes;
     expect(nodes[0]).toMatchObject(position);

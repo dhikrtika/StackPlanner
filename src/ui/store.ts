@@ -223,11 +223,11 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         nodes = snapReleased(nodes, released, grabbed);
         // The first actual move adopts the whole visible layout, including
         // when the page closes before a pointer release.
-        const moved = (get().savedPositions || get().preserveFractions) && moves.some(({ id, position }) => {
+        const moved = get().savedPositions && moves.some(({ id, position }) => {
           const before = previous.find(n => n.id === id)?.position;
           return position && before && (position.x !== before.x || position.y !== before.y);
         });
-        set({ nodes, ...(moved && { savedPositions: undefined, preserveFractions: false }) });
+        set({ nodes, ...(moved && { savedPositions: undefined }) });
       },
       onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
@@ -238,6 +238,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
 
       addNode: (kind, position) => {
         const { nodes } = get();
+        position = position && { x: Math.round(position.x), y: Math.round(position.y) };
         const offset = position && snapOffset([position], nodes.map(n => n.position));
         const node: FlowNode = {
           id: newElementId("n"),
@@ -246,7 +247,19 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
             ? { x: position.x + offset.x, y: position.y + offset.y } : nextClickPosition(nodes),
           data: { kind, componentKind: kindForService(kind, null), label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
-        set({ nodes: [...nodes, node], savedPositions: undefined });
+        // A fractional gap of 166 can subtract back to slightly less than 166.
+        // Continue in the snap direction to the next clear whole pixel.
+        if (offset) {
+          const up = offset.y < 0;
+          let obstacle;
+          while ((obstacle = nodes.find(n => tooClose(n.position, node.position)))) {
+            const y = obstacle.position.y;
+            const gap = Math.max(CARD_STEP.y, Math.abs(y) * Number.EPSILON * 2);
+            node.position.y = up ? Math.floor(y - gap) : Math.ceil(y + gap);
+          }
+        }
+        const all = [...nodes, node];
+        set({ nodes: all, savedPositions: new Map(all.map(n => [n.id, n.position])) });
       },
 
       setService: (nodeId, service) =>

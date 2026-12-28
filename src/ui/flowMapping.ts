@@ -17,7 +17,6 @@ export type FlowEdge = Edge<Omit<ProjectEdge, "id" | "source" | "target">> & { s
 export interface FlowProject extends Pick<Project, "name" | "targets" | "workload"> {
   nodes: FlowNode[];
   edges: FlowEdge[];
-  preserveFractions?: boolean;
   savedPositions?: Map<string, FlowNode["position"]>;
 }
 
@@ -44,8 +43,6 @@ export function projectToFlow(project: Project, converted = false): FlowProject 
   return {
     name: project.name,
     targets: { ...project.targets },
-    // Keep imported fractions after additions. Rounding could move a neighbor or close an exact gap.
-    preserveFractions: cards.some(({ x, y }) => !Number.isInteger(x) || !Number.isInteger(y)),
     savedPositions: new Map(cards.map(({ id, x, y }) => [id, { x, y }])),
     nodes: project.nodes.map(({ id, x: _x, y: _y, kind, ...settings }) => ({
       id,
@@ -68,7 +65,7 @@ export function projectToFlow(project: Project, converted = false): FlowProject 
 }
 
 /** Keeps only the domain fields; drops measured/selected/dragging and other React Flow state. */
-export function flowToProject({ name, targets, nodes, edges, workload, savedPositions, preserveFractions }: FlowProject, mode: "save" | "traffic" = "save"): Project {
+export function flowToProject({ name, targets, nodes, edges, workload, savedPositions }: FlowProject, mode: "save" | "traffic" = "save"): Project {
   return {
     version: 3,
     name,
@@ -77,8 +74,8 @@ export function flowToProject({ name, targets, nodes, edges, workload, savedPosi
       id,
       ...settings,
       kind: componentKind,
-      x: savedPositions?.get(id)?.x ?? (preserveFractions ? position.x : Math.round(position.x)),
-      y: savedPositions?.get(id)?.y ?? (preserveFractions ? position.y : Math.round(position.y)),
+      x: savedPositions?.get(id)?.x ?? Math.round(position.x),
+      y: savedPositions?.get(id)?.y ?? Math.round(position.y),
     })),
     edges: edges.map(({ id, savedId, source, target, data }) => ({
       id: mode === "traffic" ? id : savedId ?? id, source, target, ...data,

@@ -1166,7 +1166,7 @@ it("saves two successive additions at the visible places with ordinary IDs", () 
   store.getState().hydrate();
   const drop = { x: 925, y: -70 };
   store.getState().addNode("database", drop);
-  expect(store.getState().savedPositions).toBeUndefined();
+  expect(store.getState().savedPositions).toEqual(new Map(store.getState().nodes.map(n => [n.id, n.position])));
   expect(store.getState().nodes[2].position).toEqual(drop);
   store.getState().addNode("llm");
   const state = store.getState();
@@ -1187,7 +1187,7 @@ it("keeps the saved coordinates of a free drop when another part is clicked", ()
   store.getState().hydrate();
   const drop = { x: 750.25, y: 60.75 };
   store.getState().addNode("database", drop);
-  expect(store.getState().nodes[1].position).toEqual(drop);
+  expect(store.getState().nodes[1].position).toEqual({ x: 750, y: 61 });
   const before = savedProject(storage).nodes;
   store.getState().addNode("llm");
   expect(savedProject(storage).nodes.slice(0, 2)).toEqual(before);
