@@ -31,7 +31,7 @@ function CardEdge({ id, data }: EdgeProps<DisplayEdge>) {
 }
 
 // Keep the same React Flow edge for every line whose drawing hasn't changed.
-function createDisplayEdges() {
+export function createDisplayEdges() {
   const cache = new WeakMap<FlowEdge, DisplayEdge>();
   return (edges: FlowEdge[], lines: Map<string, LineGeometry>) => edges.map(edge => {
     const cached = cache.get(edge);

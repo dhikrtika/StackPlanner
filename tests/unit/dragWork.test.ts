@@ -2,7 +2,7 @@ import { NodeChangeset } from "@xyflow/react";
 import { expect, test, vi } from "vitest";
 import * as engine from "@/core/trafficProject";
 import { serializeProject } from "@/core/project";
-import { createDisplayNodes } from "@/ui/CardFlow";
+import { createDisplayEdges, createDisplayNodes } from "@/ui/CardFlow";
 import * as mapping from "@/ui/flowMapping";
 import * as shape from "@/ui/nodes/ShapeNode";
 import { Inspector } from "@/ui/panels/Inspector";
@@ -75,4 +75,17 @@ test("60 moves reuse labels and traffic, edits invalidate them, and only committ
     traffic(store.getState());
     expect(runs).toHaveBeenCalledTimes(i + 2);
   });
+});
+
+test("deleting the line with the shared arrow gives it to the unchanged line", () => {
+  const display = createDisplayEdges();
+  const first = { id: "a>c", source: "a", target: "c" };
+  const other = { id: "b>c", source: "b", target: "c" };
+  const line = { points: [{ x: 0, y: 20 }, { x: 350, y: 20 }], zoom: 1, arrow: true };
+  const lines = new Map([
+    [first.id, { ...line, points: [{ x: 0, y: 0 }, ...line.points] }],
+    [other.id, { ...line, arrow: false }],
+  ]);
+  expect(display([first, other], lines).map(e => e.data.line?.arrow)).toEqual([true, false]);
+  expect(display([other], new Map([[other.id, line]]))[0].data.line?.arrow).toBe(true);
 });

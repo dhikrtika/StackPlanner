@@ -1,6 +1,7 @@
 import { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
-import { serializeProject } from "@/core/project";
+import { tooClose } from "@/core/cardPositions";
+import { isValidProjectId, serializeProject, validateProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import type { Project } from "@/shared/types";
 import * as mapping from "@/ui/flowMapping";
@@ -839,7 +840,7 @@ describe("display positions", () => {
   const key = STORAGE_KEYS.project;
   const original = { ...saved, nodes: saved.nodes.map((n, i) => ({ ...n, x: i * 200.25 })) };
 
-  it("keeps fractional coordinates through rename, click-add and removal until a keyboard move", () => {
+  it("keeps fractional coordinates through rename and adopts the visible places on click-add", () => {
     const text = JSON.stringify(original);
     const storage = memoryStorage({ [key]: text });
     const store = createCanvasStore(storage);
@@ -853,10 +854,11 @@ describe("display positions", () => {
     expect(storage.getItem(key)).toContain('"x":200.25,"y":0');
     state.addNode("llm");
     expect(positions()).toEqual([...displayed, { x: 40, y: 226 }]);
-    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(original.nodes);
+    const adopted = original.nodes.map((n, i) => ({ ...n, ...displayed[i] }));
+    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(adopted);
     state.onNodesChange(new NodeChangeset([{ type: "remove", id: store.getState().nodes[2].id }]));
     expect(positions()).toEqual(displayed);
-    expect(savedProject(storage)).toEqual({ ...original, name: "Renamed" });
+    expect(savedProject(storage)).toEqual({ ...original, nodes: adopted, name: "Renamed" });
     state.onNodesChange(new NodeChangeset([{ type: "position", id: "a", position: { x: 1, y: 0 }, dragging: false }]));
     expect(savedProject(storage).nodes.map(n => n.x)).toEqual([1, 350]);
   });
@@ -869,7 +871,7 @@ describe("display positions", () => {
     state.addNode("database", { x: 99, y: 45 });
     const positions = () => store.getState().nodes.map(n => n.position);
     expect(positions()[2]).toEqual({ x: 0, y: 166 });
-    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(saved.nodes);
+    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(saved.nodes.map((n, i) => ({ ...n, x: i * 350 })));
     const writes = vi.spyOn(storage, "setItem");
     for (const dragging of [true, false]) {
       state.onNodesChange(new NodeChangeset(["a", "b"].map((id, i) => ({
@@ -890,6 +892,10 @@ describe("display positions", () => {
     state.selectNode("b");
     expect(storage.getItem(key)).toBe(text);
     state.onEdgesChange(new EdgeChangeset([{ type: "remove", id: "e" }]));
+    expect(savedProject(storage).nodes).toEqual(original.nodes);
+    state.onConnect({ source: "a", target: "b", sourceHandle: null, targetHandle: null });
+    expect(savedProject(storage).nodes).toEqual(original.nodes);
+    state.onEdgesChange(new EdgeChangeset([{ type: "remove", id: store.getState().edges[0].id }]));
     state.onNodesChange(new NodeChangeset([{ type: "remove", id: "a" }]));
     expect(store.getState().nodes[0].position.x).toBe(350);
     expect(savedProject(storage).nodes).toEqual([original.nodes[1]]);
@@ -1098,7 +1104,11 @@ function checkReload(points: { x: number; y: number }[], drop?: { x: number; y: 
   const store = createCanvasStore(storage);
   store.getState().hydrate();
   store.getState().addNode("database", drop);
-  expect(savedProject(storage).nodes.slice(0, nodes.length)).toEqual(nodes);
+  const visible = store.getState().nodes;
+  const added = visible.at(-1)!;
+  expect(visible.slice(0, -1).some(n => tooClose(n.position, added.position))).toBe(false);
+  expect(savedProject(storage).nodes.slice(0, nodes.length)).toEqual(
+    nodes.map((n, i) => ({ ...n, ...visible[i].position })));
   const reload = createCanvasStore(storage);
   reload.getState().hydrate();
   const after = reload.getState().nodes;
@@ -1130,4 +1140,34 @@ it("keeps drops clear of the visible layout even over hidden original positions"
     const points = Array.from({ length: 8 }, () => ({ x: random(800) + i % 2 * 0.25, y: random(600) + i % 2 * 0.75 }));
     checkReload(points, { x: random(1200), y: random(900) });
   }
+});
+
+it("keeps fractional places on a clear canvas and accepts an old placed ID as ordinary text", () => {
+  const node = { ...shared.nodes[0], id: "n_placed_example", x: 10.25, y: -50.75 };
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject({ ...shared, nodes: [node] }) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  store.getState().addNode("database", { x: 10, y: 0 });
+  expect(savedProject(storage).nodes).toEqual([node, expect.objectContaining({ x: 10.25, y: 115.25 })]);
+});
+
+it("saves two successive additions at the visible places with ordinary IDs", () => {
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  const drop = { x: 925, y: -70 };
+  store.getState().addNode("database", drop);
+  expect(store.getState().savedPositions).toBeUndefined();
+  expect(store.getState().nodes[2].position).toEqual(drop);
+  store.getState().addNode("llm");
+  const state = store.getState();
+  const project = savedProject(storage);
+  expect(mapping.flowToProject(state)).toEqual(project);
+  expect(validateProject(project).ok).toBe(true);
+  for (const { id } of project.nodes.slice(2)) {
+    expect(id.startsWith("n_") && isValidProjectId(id.slice(2))).toBe(true);
+  }
+  const reload = createCanvasStore(storage);
+  reload.getState().hydrate();
+  expect(reload.getState().nodes).toEqual(state.nodes);
 });

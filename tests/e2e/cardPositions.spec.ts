@@ -88,12 +88,15 @@ test("dropping and removing a part keeps the others and the view in place", asyn
     targetPosition: { x: api.x - bounds.x + 50, y: api.y - bounds.y + 100 },
   });
   await expect.poll(() => positions(page)).toEqual([...spread, [1390, 1126]]);
-  expect(await saved(page)).toContain(JSON.stringify(project.nodes).slice(1, -1));
+  const adopted = original.replace('"x":1240', '"x":1390').replace('"y":1050', '"y":1126');
+  expect(await saved(page)).toContain(JSON.stringify(JSON.parse(adopted).nodes).slice(1, -1));
   expect(await view(page)).toBe(before);
+  await page.reload();
+  await expect.poll(() => positions(page)).toEqual([...spread, [1390, 1126]]);
   await page.locator(".react-flow__node").last().click();
   await page.keyboard.press("Delete");
   await expect.poll(() => positions(page)).toEqual(spread);
-  expect(await saved(page)).toBe(original);
+  expect(await saved(page)).toBe(adopted);
 });
 
 test("two quick releases save the displayed canvas once each and keep the view", async ({ page }) => {
