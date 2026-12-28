@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { lineRoutes } from "@/core/lineRoutes";
+import { lineJoins, lineRoutes } from "@/core/lineRoutes";
 import { cardSize } from "@/ui/cardZoom";
 import { createRouting } from "@/ui/edgeStyle";
 import { nineParts, source, twentyParts } from "../canvases";
@@ -8,8 +8,10 @@ import { largeLayout, randomLayouts } from "../routeLayouts";
 type Layout = typeof twentyParts;
 type Point = { x: number; y: number };
 const dimensions = (z: number) => ({ width: cardSize(z).width / z, height: cardSize(z).height / z });
-const run = (l: Layout, z = 1, before?: ReturnType<typeof lineRoutes>) =>
-  lineRoutes(l.nodes, dimensions(z), z, l.edges, before);
+const run = (l: Layout, z = 1, before?: ReturnType<typeof lineRoutes>) => {
+  const { routes } = lineRoutes(l.nodes, dimensions(z), z, l.edges, before);
+  return { routes, joins: lineJoins(l.edges, routes, z) };
+};
 const epsilon = 1e-7;
 
 function segments(path: Point[]) {

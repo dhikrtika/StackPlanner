@@ -170,7 +170,7 @@ test("nearly coincident runs share the strongest crossing even across a rounding
 
 test("a fork at the crossing blocks a cut that would be filled on one side", () => {
   const main = across(), fork = line(3, [0, 0], [40, 0], [40, 40], [100, 40]);
-  cutCrossings([main, fork, down(40)]);
+  cutCrossings([main, fork, down(40), down(39.9996)]);
   expect(gaps(main)).toEqual([]);
   expect(gaps(fork)).toEqual([]);
 });
@@ -179,4 +179,33 @@ test("the bend stops where the adjacent opening starts", () => {
   const bend = line(3, [0, 0], [40, 0], [40, 40], [100, 40]);
   cutCrossings([bend, down(37)]);
   expect(strokePaths(bend).strokes[0].path).toContain("M38.5 0 L38.5 0 A1.5 1.5");
+});
+
+test("copies with different starts leave the same openings on either side of a blocked fork", () => {
+  const a = across(), b = line(3, [10, 0], [100, 0]);
+  const fork = line(3, [10, 0], [40, 0], [40, 40], [100, 40]);
+  cutCrossings([a, b, fork, down(37), down(40), down(43)]);
+  const openings = (l: LineGeometry) => gaps(l).map(g => {
+    const start = l.pieces[0].points[g.segment - 1].x;
+    return [start + g.from, start + g.to];
+  });
+  expect(openings(a)).toEqual([[32, 38.5], [41.5, 48]]);
+  expect(openings(b)).toEqual(openings(a));
+  expect(openings(fork)).toEqual([[32, 38.5]]);
+});
+
+test("a wide stroke ending at a tie keeps the join closed", () => {
+  const through = across(), thick = line(6, [0, 0], [40, 0], [40, 30], [100, 30]);
+  cutCrossings([down(40, 3), through, thick]);
+  expect(gaps(through)).toEqual([]);
+});
+
+test("an empty piece list cannot hide a changed route in the display cache", () => {
+  const display = createDisplayEdges(), edge = { id: "x", source: "a", target: "b" };
+  const draw = (y: number) => {
+    const route = line(3, [0, y], [100, y]);
+    route.pieces = [];
+    return display([edge], new Map([[edge.id, route]]))[0];
+  };
+  expect(draw(0)).not.toBe(draw(10));
 });

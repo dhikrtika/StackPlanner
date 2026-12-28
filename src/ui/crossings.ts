@@ -1,11 +1,13 @@
+import { groupLanes, lineTolerance } from "@/core/lineRoutes";
 import type { LineGeometry } from "./edgeStyle";
 
 type Piece = LineGeometry["pieces"][number];
 export type Gap = { segment: number; from: number; to: number };
 type Run = {
   piece: Piece; segment: number; order: number; start: number; end: number;
-  at: number; lo: number; hi: number; zoom: number; crossings?: Map<number, Crossing | null>;
+  at: number; lo: number; hi: number; zoom: number;
 };
+type Fork = { run: Run; at: number };
 type Crossing = { horizontal: boolean; winner: Run };
 
 export const arrowLength = (width: number) => 7 + 0.7 * width;
@@ -28,24 +30,36 @@ export function cutCrossings(lines: Iterable<LineGeometry>) {
     }
     order++;
   }
+  if (!horizontal.length || !vertical.length) return;
+  const tolerance = lineTolerance(horizontal[0].zoom);
+  const rows = groupLanes(horizontal, tolerance), cols = groupLanes(vertical, tolerance);
+  for (const lanes of [rows, cols]) {
+    for (const [at, runs] of lanes) for (const run of runs) run.at = at;
+  }
   // Only examine columns inside the horizontal span.
-  vertical.sort((a, b) => a.at - b.at);
-  const columns = new Map<number, Map<number, Crossing>>();
+  const columnCrossings = new Map<number, Map<number, Crossing>>();
+  const rowCrossings = new Map<number, Map<number, Crossing>>();
   for (const h of horizontal) {
     let lo = 0, hi = vertical.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (vertical[mid].at <= h.lo + 1e-7) lo = mid + 1;
+      if (vertical[mid].at <= h.lo + tolerance) lo = mid + 1;
       else hi = mid;
     }
     for (let i = lo; i < vertical.length; i++) {
       const v = vertical[i];
-      if (v.at >= h.hi - 1e-7) break;
-      if (h.at <= v.lo + 1e-7 || h.at >= v.hi - 1e-7) continue;
-      let column = columns.get(v.at);
-      if (!column) columns.set(v.at, column = new Map());
+      if (v.at >= h.hi - tolerance) break;
+      if (h.at <= v.lo + tolerance || h.at >= v.hi - tolerance) continue;
+      let column = columnCrossings.get(v.at);
+      if (!column) columnCrossings.set(v.at, column = new Map());
       let crossing = column.get(h.at);
-      if (!crossing) column.set(h.at, crossing = { horizontal: true, winner: h });
+      if (!crossing) {
+        crossing = { horizontal: true, winner: h };
+        column.set(h.at, crossing);
+        let row = rowCrossings.get(h.at);
+        if (!row) rowCrossings.set(h.at, row = new Map());
+        row.set(v.at, crossing);
+      }
       for (const run of [h, v]) {
         const { winner } = crossing;
         if (run.piece.width > winner.piece.width ||
@@ -53,43 +67,62 @@ export function cutCrossings(lines: Iterable<LineGeometry>) {
           crossing.winner = run;
           crossing.horizontal = run === h;
         }
-        (run.crossings ??= new Map()).set(Math.abs((run === h ? v.at : h.at) - run.start), crossing);
       }
     }
   }
-  if (!columns.size) return;
-  for (const runs of [horizontal, vertical]) {
-    const lanes = Map.groupBy(runs, run => run.at);
-    for (const run of runs) {
-      if (!run.crossings) continue;
-      // A fork can leave the width unchanged, so it need not be a piece boundary.
-      for (const other of lanes.get(run.at)!) {
-        if (other === run) continue;
-        for (const at of [other.start, other.end]) {
-          if (at <= run.lo + 1e-7 || at >= run.hi - 1e-7) continue;
-          const d = Math.abs(at - run.start);
-          if (!run.crossings.has(d)) run.crossings.set(d, null);
-        }
+  const forks: Fork[] = [];
+  for (const [at, crossings] of rowCrossings) openGaps(rows.get(at)!, crossings, true, forks);
+  for (const [at, crossings] of columnCrossings) openGaps(cols.get(at)!, crossings, false, forks);
+  // A blocked fork limits the radius of nearby bends. Insert from the end so earlier
+  // segment indices and distances remain valid, and leave the route itself untouched.
+  for (const { run, at } of forks.sort((a, b) => b.run.segment - a.run.segment ||
+    Math.abs(b.at - b.run.start) - Math.abs(a.at - a.run.start))) {
+    const { piece, segment, start } = run;
+    const a = piece.points[segment - 1], b = piece.points[segment];
+    const distance = Math.abs(at - start);
+    piece.points = piece.points.toSpliced(segment, 0, a.y === b.y ? { x: at, y: a.y } : { x: a.x, y: at });
+    for (const gap of piece.gaps ?? []) {
+      if (gap.segment > segment) gap.segment++;
+      else if (gap.segment === segment && gap.from >= distance) {
+        gap.segment++;
+        gap.from -= distance;
+        gap.to -= distance;
       }
-      openGaps(run, run.crossings, runs === horizontal);
     }
   }
 }
 
-function openGaps(run: Run, crossings: Map<number, Crossing | null>, horizontal: boolean) {
-  const { piece, segment, zoom, start, end } = run;
-  const centers = [...crossings.keys()].sort((a, b) => a - b);
-  const cut = (d: number) => crossings.get(d)?.horizontal === !horizontal;
-  const limit = end > start ? run.hi - start : start - run.lo;
-  const half = 5 / zoom, minimum = 2 / zoom;
+// Decide once in lane coordinates, then copy each cut to every stroke that passes through it.
+function openGaps(runs: Run[], crossings: Map<number, Crossing>, horizontal: boolean, forks: Fork[]) {
+  const zoom = runs[0].zoom, tolerance = lineTolerance(zoom);
+  const half = 5 / zoom, minimum = 2 / zoom, spacing = 2 * half + minimum;
+  const stops = new Set(runs.flatMap(run => [run.lo, run.hi]));
+  const centers = [...new Set([...stops, ...crossings.keys()])].sort((a, b) => a - b);
+  const inside = (run: Run, at: number) => run.lo + tolerance < at && at < run.hi - tolerance;
+  const cuts = centers.map((at, i) => {
+    const crossing = crossings.get(at);
+    if (!crossing || crossing.horizontal === horizontal) return false;
+    const room = Math.min(at - centers[i - 1], centers[i + 1] - at);
+    if (!stops.has(at)) return room >= tolerance;
+    // At a fork keep an isolated tie, but never merge across the join or cut under a thicker stroke.
+    if (room >= spacing && runs.every(run => at < run.lo || at > run.hi ||
+      run.piece.width === crossing.winner.piece.width)) return true;
+    for (const run of runs) if (inside(run, at)) forks.push({ run, at });
+    return false;
+  });
   for (let i = 0; i < centers.length; i++) {
-    if (!cut(centers[i])) continue;
-    const first = centers[i], left = centers[i - 1] ?? 0;
-    // Merge before trimming so we never bridge a join or a winning crossing.
-    while (cut(centers[i + 1]) && centers[i + 1] - centers[i] < 2 * half + minimum) i++;
-    const last = centers[i], right = centers[i + 1] ?? limit;
+    if (!cuts[i]) continue;
+    const first = centers[i], left = centers[i - 1];
+    while (cuts[i + 1] && centers[i + 1] - centers[i] < spacing) i++;
+    const last = centers[i], right = centers[i + 1];
     const from = Math.max(first - half, left + Math.min(minimum, (first - left) / 2));
     const to = Math.min(last + half, right - Math.min(minimum, (right - last) / 2));
-    (piece.gaps ??= []).push({ segment, from, to });
+    for (const run of runs) {
+      if (!inside(run, first)) continue;
+      const { piece, segment, start, end } = run;
+      const gaps = piece.gaps ??= [];
+      if (start < end) gaps.push({ segment, from: from - start, to: to - start });
+      else gaps.unshift({ segment, from: start - to, to: start - from });
+    }
   }
 }

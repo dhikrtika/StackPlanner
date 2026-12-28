@@ -117,13 +117,16 @@ test("a short step can reverse or collapse without losing either corner", () => 
   }))];
   for (const { coords, links } of cases) for (const zoom of zooms) {
     for (const { points, pieces } of example(coords, links, zoom)) {
-      let index = 0;
+      let index = 0, last = points[0];
       for (const piece of pieces) {
+        if (piece.points[0].x !== last.x || piece.points[0].y !== last.y) throw Error("Disconnected pieces");
         for (let i = 1; i < piece.points.length; i++) {
           const a = piece.points[i - 1], b = piece.points[i], end = points[index + 1];
           if (a.x !== b.x && a.y !== b.y) throw Error("Slanted stroke");
+          if (b.x < Math.min(a.x, end.x) || b.x > Math.max(a.x, end.x) ||
+            b.y < Math.min(a.y, end.y) || b.y > Math.max(a.y, end.y)) throw Error("Piece outside route");
           if (b.x === end.x && b.y === end.y) index++;
-          else if ((a.x !== end.x || b.x !== end.x) && (a.y !== end.y || b.y !== end.y)) throw Error("Missing bend");
+          last = b;
         }
       }
       if (index !== points.length - 1) throw Error("Incomplete route");

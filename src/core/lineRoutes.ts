@@ -3,7 +3,7 @@ type Card = Point & { id: string };
 type Edge = { id: string; source: string; target: string };
 type Route = { points: Point[]; constrained: boolean; clearance?: number };
 type Join = { from: Point; to: Point; ids: string[] };
-type Layout = { routes: Map<string, Route>; joins: Join[] };
+type Layout = { routes: Map<string, Route> };
 type Interval = { lo: number; hi: number };
 type Wire = Interval & { slack?: number; edge: Edge; at: number; sign: number };
 type Lane = { visited?: Span[]; at: number; slack: number; blocks: Interval[]; wires: Wire[] };
@@ -148,7 +148,6 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
   cards = cards.filter(c => valid && Number.isFinite(c.x + c.y));
   const nodes = new Map(cards.map(c => [c.id, c]));
   const routes = new Map<string, Route>();
-  const joins: Join[] = [];
   const gap = 8 / zoom;
   // Only the departure and first bend move relative to the center as zoom
   // changes. Reserve the whole range swept by their fixed 20 px offset.
@@ -163,7 +162,6 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
   }
   const { xs, ys, rows } = grid(cards, width, height, gap, [...ports.values()].flat());
   const fallback = fallbackRouter(cards, width, height, zoom);
-  const horizontal = new Map<number, Wire[]>(), vertical = new Map<number, Wire[]>();
   const sorted = [...edges].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   function save(edge: Edge, route: Route) {
     routes.set(edge.id, route);
@@ -174,11 +172,7 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       const p = points[i - 1], q = points[i], flat = p.y === q.y;
       const a = flat ? p.x : p.y, b = flat ? q.x : q.y;
       const at = flat ? p.y : p.x;
-      const groups = flat ? horizontal : vertical;
       const wire = { edge, lo: Math.min(a, b), hi: Math.max(a, b), at, sign: Math.sign(b - a) };
-      const group = groups.get(at);
-      if (group) group.push(wire);
-      else groups.set(at, [wire]);
       const margin = offset && i === 1 ? slack : 0;
       const occupied = offset && i <= 2 ? { ...wire, slack: margin } : wire;
       if (offset && i === 1) occupied.at = portY;
@@ -235,20 +229,54 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
     }
   }
 
+  return { routes };
+}
+
+export const lineTolerance = (zoom: number) => 0.001 / zoom;
+
+// Group nearby coordinates without a rounding boundary between them.
+export function groupLanes<T extends { at: number }>(runs: T[], tolerance: number) {
+  const lanes = new Map<number, T[]>();
+  let at = -Infinity;
+  for (const run of runs.sort((a, b) => a.at - b.at)) {
+    if (run.at - at >= tolerance) {
+      at = run.at;
+      lanes.set(at, []);
+    }
+    lanes.get(at)!.push(run);
+  }
+  return lanes;
+}
+
+export function lineJoins(edges: readonly Edge[], lines: ReadonlyMap<string, { points: Point[] }>, zoom: number) {
+  const joins: Join[] = [];
+  const horizontal: Wire[] = [], vertical: Wire[] = [];
+  const tolerance = lineTolerance(zoom);
+  for (const edge of edges) {
+    const points = lines.get(edge.id)?.points;
+    if (!points) continue;
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1], q = points[i], flat = p.y === q.y;
+      const a = flat ? p.x : p.y, b = flat ? q.x : q.y;
+      (flat ? horizontal : vertical).push({ edge, at: flat ? p.y : p.x,
+        lo: Math.min(a, b), hi: Math.max(a, b), sign: Math.sign(b - a) });
+    }
+  }
   // Split overlapping runs at every membership change for summed stroke widths.
   for (const groups of [horizontal, vertical]) {
-    for (const [at, wires] of groups) {
+    for (const [at, wires] of groupLanes(groups, tolerance)) {
       if (wires.length < 2) continue;
       const cuts = [...new Set(wires.flatMap(w => [w.lo, w.hi]))].sort((a, b) => a - b);
       const point = (v: number) => groups === horizontal ? { x: v, y: at } : { x: at, y: v };
       for (let i = 1; i < cuts.length; i++) {
+        if (cuts[i] - cuts[i - 1] < tolerance) continue;
         const active = wires.filter(w => w.lo <= cuts[i - 1] && w.hi >= cuts[i]);
         if (active.length < 2) continue;
         // A constrained route may coincide with unrelated traffic. Only
         // combine lines that really do share an endpoint and direction.
         for (const [sign, sameWay] of Map.groupBy(active, w => w.sign)) {
           const [from, to] = sign > 0 ? [cuts[i - 1], cuts[i]] : [cuts[i], cuts[i - 1]];
-          const emit = (group: Wire[]) => joins.push({ from: point(from), to: point(to), ids: group.map(w => w.edge.id) });
+          const emit = (group: Wire[]) => joins.push({ from: point(from), to: point(to), ids: group.map(w => w.edge.id).sort() });
           const stems = Map.groupBy(sameWay, w => w.edge.source);
           for (const tail of Map.groupBy(sameWay, w => w.edge.target).values()) {
             if (tail.some(w => w.edge.source !== tail[0].edge.source)) emit(tail);
@@ -263,5 +291,5 @@ export function lineRoutes(cards: readonly Card[], size: { width: number; height
       }
     }
   }
-  return { routes, joins };
+  return joins;
 }

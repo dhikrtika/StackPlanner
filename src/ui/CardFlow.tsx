@@ -42,7 +42,7 @@ export function createDisplayEdges() {
     const cached = cache.get(edge);
     const a = cached?.data.line, b = lines.get(edge.id);
     if (cached && a && b && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
-      a.pieces.length === b.pieces.length && a.pieces.every((piece, i) => {
+      a.pieces.length > 0 && a.pieces.length === b.pieces.length && a.pieces.every((piece, i) => {
         const other = b.pieces[i];
         return piece.width === other.width && piece.gaps?.length === other.gaps?.length &&
           (!piece.gaps || piece.gaps.every((g, k) => {
@@ -50,9 +50,7 @@ export function createDisplayEdges() {
             return g.segment === gap.segment && g.from === gap.from && g.to === gap.to;
           })) && piece.points.length === other.points.length &&
           piece.points.every((p, j) => p.x === other.points[j].x && p.y === other.points[j].y);
-      }) &&
-      (a.points === b.points || (a.points.length === b.points.length &&
-        a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y)))) return cached;
+      })) return cached;
     const displayed = { ...edge, data: { ...edge.data, line: b } };
     cache.set(edge, displayed);
     return displayed;

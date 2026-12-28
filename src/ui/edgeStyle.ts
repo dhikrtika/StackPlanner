@@ -1,4 +1,4 @@
-import { fallbackRouter, lineRoutes } from "@/core/lineRoutes";
+import { fallbackRouter, lineJoins, lineRoutes, lineTolerance } from "@/core/lineRoutes";
 import { arrowLength, cutCrossings, type Gap } from "./crossings";
 import { cleanRate } from "./traffic";
 import { cardSize } from "./cardZoom";
@@ -16,25 +16,21 @@ export function lineWidth(peak: number) {
   return 1.5 * (1 + peakThresholds.filter(limit => rate >= limit).length);
 }
 
-type Join = Layout["joins"][number] & { width: number };
+type Join = ReturnType<typeof lineJoins>[number] & { width: number };
 
-function splitLine(base: Point[], points: Point[], width: number, joins: Join[], dx: number, dy: number) {
+function splitLine(points: Point[], width: number, joins: Join[], tolerance: number) {
   if (!joins.length) return [{ points, width }];
   const pieces: Piece[] = [];
   for (let i = 1; i < points.length; i++) {
-    const a = base[i - 1], b = base[i], start = points[i - 1], end = points[i];
-    const axis = a.y === b.y ? "x" : "y", fixed = axis === "x" ? "y" : "x";
-    const sign = Math.sign(b[axis] - a[axis]);
-    const offset = axis === "x" ? dx : dy;
-    // Ports move with the card boundary. Interior cuts move with the lane.
-    const project = (p: Point) => p[axis] === a[axis] ? start[axis] :
-      p[axis] === b[axis] ? end[axis] : p[axis] + offset;
-    const spans = joins.filter(j => j.from[fixed] === a[fixed] && j.to[fixed] === a[fixed] &&
-      sign * (j.from[axis] - a[axis]) >= 0 && sign * (b[axis] - j.to[axis]) >= 0 &&
-      sign * (j.to[axis] - j.from[axis]) > 0);
+    const start = points[i - 1], end = points[i];
+    const axis = start.y === end.y ? "x" : "y", fixed = axis === "x" ? "y" : "x";
+    const sign = Math.sign(end[axis] - start[axis]);
+    const spans = joins.filter(j => Math.abs(j.from[fixed] - start[fixed]) < tolerance &&
+      j.from[fixed] === j.to[fixed] && sign * (j.from[axis] - start[axis]) >= 0 &&
+      sign * (end[axis] - j.to[axis]) >= 0 && sign * (j.to[axis] - j.from[axis]) > 0);
     let cursor = start;
     function append(to: Point, w: number) {
-      if (sign * (to[axis] - cursor[axis]) <= 0) return;
+      if (sign && sign * (to[axis] - cursor[axis]) <= 0) return;
       const last = pieces.at(-1);
       if (last?.width === w) {
         if (cursor !== start) last.points.pop();
@@ -45,8 +41,8 @@ function splitLine(base: Point[], points: Point[], width: number, joins: Join[],
     // A constrained segment can belong to both a source and a target group.
     spans.sort((l, r) => sign * (l.from[axis] - r.from[axis]) || r.width - l.width);
     for (const j of spans) {
-      append({ ...start, [axis]: project(j.from) }, width);
-      append({ ...start, [axis]: project(j.to) }, j.width);
+      append({ ...start, [axis]: j.from[axis] }, width);
+      append({ ...start, [axis]: j.to[axis] }, j.width);
     }
     append(end, width);
   }
@@ -125,16 +121,6 @@ export function createRouting() {
     }
     const layout = lineRoutes(cards, base, floor, edges, previous?.layout);
     const dx = (width - base.width) / 2, dy = (height - base.height) / 2;
-    const joined = new Map<string, Join[]>();
-    if (peaks) for (const group of layout.joins) {
-      const total = group.ids.reduce((sum, id) => sum + (peaks.get(id) ?? 0), 0);
-      const join = { ...group, width: lineWidth(total) };
-      for (const id of group.ids) {
-        const list = joined.get(id);
-        if (list) list.push(join);
-        else joined.set(id, [join]);
-      }
-    }
     const fallback = fallbackRouter(cards, width, height, zoom);
     const positions = new Map(cards.map(c => [c.id, c]));
     const targets = new Set<string>();
@@ -168,10 +154,21 @@ export function createRouting() {
             { x: end.x - gap, y: top }, { x: end.x - gap, y: end.y }, end];
         }
       }
-      const pieces = splitLine(layout.routes.get(edge.id)!.points, points, lineWidth(peaks?.get(edge.id) ?? 0),
-        joined.get(edge.id) ?? [], dx, dy);
-      lines.set(edge.id, { pieces, points, clearance, arrow: !targets.has(edge.target), zoom });
+      lines.set(edge.id, { pieces: [], points, clearance, arrow: !targets.has(edge.target), zoom });
       targets.add(edge.target);
+    }
+    const joined = new Map<string, Join[]>();
+    if (peaks) for (const group of lineJoins(edges, lines, zoom)) {
+      const total = group.ids.reduce((sum, id) => sum + (peaks.get(id) ?? 0), 0);
+      const join = { ...group, width: lineWidth(total) };
+      for (const id of group.ids) {
+        const list = joined.get(id);
+        if (list) list.push(join);
+        else joined.set(id, [join]);
+      }
+    }
+    for (const [id, line] of lines) {
+      line.pieces = splitLine(line.points, lineWidth(peaks?.get(id) ?? 0), joined.get(id) ?? [], lineTolerance(zoom));
     }
     cutCrossings(lines.values());
     return { lines, commit() {
