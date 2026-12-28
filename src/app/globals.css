@@ -83,6 +83,14 @@ body .react-flow .react-flow__edge.selectable:focus-visible {
   --xy-selection-background-color: transparent;
 }
 
+.traffic-line {
+  stroke: var(--xy-edge-stroke);
+}
+
+.react-flow__edge:is(.selected, .selectable:focus) .traffic-line {
+  stroke: var(--xy-edge-stroke-selected);
+}
+
 .react-flow__edge:is(.selected, .selectable:focus) polygon {
   fill: var(--xy-edge-stroke-selected);
 }

@@ -81,7 +81,8 @@ test("deleting the line with the shared arrow gives it to the unchanged line", (
   const display = createDisplayEdges();
   const first = { id: "a>c", source: "a", target: "c" };
   const other = { id: "b>c", source: "b", target: "c" };
-  const line = { points: [{ x: 0, y: 20 }, { x: 350, y: 20 }], zoom: 1, arrow: true };
+  const points = [{ x: 0, y: 20 }, { x: 350, y: 20 }];
+  const line = { points, pieces: [{ points, width: 1.5 }], zoom: 1, arrow: true };
   const lines = new Map([
     [first.id, { ...line, points: [{ x: 0, y: 0 }, ...line.points] }],
     [other.id, { ...line, arrow: false }],

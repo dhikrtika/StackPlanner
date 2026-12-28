@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { lineRoutes } from "@/core/lineRoutes";
+import { lineJoins, lineRoutes } from "@/core/lineRoutes";
 import { cardSize } from "@/ui/cardZoom";
 import { createRouting } from "@/ui/edgeStyle";
 import { nineParts, source, twentyParts } from "../canvases";
@@ -8,8 +8,10 @@ import { largeLayout, randomLayouts } from "../routeLayouts";
 type Layout = typeof twentyParts;
 type Point = { x: number; y: number };
 const dimensions = (z: number) => ({ width: cardSize(z).width / z, height: cardSize(z).height / z });
-const run = (l: Layout, z = 1, before?: ReturnType<typeof lineRoutes>) =>
-  lineRoutes(l.nodes, dimensions(z), z, l.edges, before);
+const run = (l: Layout, z = 1, before?: ReturnType<typeof lineRoutes>) => {
+  const { routes } = lineRoutes(l.nodes, dimensions(z), z, l.edges, before);
+  return { routes, joins: lineJoins(l.edges, routes, z) };
+};
 const epsilon = 1e-7;
 
 function segments(path: Point[]) {
@@ -240,4 +242,15 @@ it("reserves the middle card's exit for its own line", () => {
   const exit = (188 + 8) / 0.65;
   expect(routes.get("across")!.points[1].x).toBeGreaterThan(exit);
   expect(routes.get("own")!.points[1].x).toBeCloseTo(exit);
+});
+
+it("aligned cards sharing lane coordinates still block each individual row and column", () => {
+  const nodes = Array.from({ length: 16 }, (_, i) => ({
+    id: String(i), x: (i % 4) * 420, y: Math.floor(i / 4) * 210,
+  }));
+  const edges = [{ id: "across", source: "0", target: "3" }, { id: "back", source: "15", target: "4" }];
+  for (const z of [0.56, 0.65, 1]) {
+    inspect({ nodes, edges }, z);
+    expect(run({ nodes, edges }, z)).toEqual(run({ nodes: [...nodes].reverse(), edges }, z));
+  }
 });
