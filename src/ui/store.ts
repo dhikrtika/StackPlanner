@@ -1,9 +1,9 @@
 import { addEdge, type Connection, type EdgeChangeset, type NodeChangeset, type XYPosition } from "@xyflow/react";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { CARD_STEP, snapOffset, tooClose } from "@/core/cardPositions";
 import { emptyProject, generateProjectId, kindForService, parseProject, serializeProject } from "@/core/project";
 import { NODE_KIND_META, STORAGE_KEYS } from "@/shared/constants";
 import type { NodeKind, PlanChoice, Project, Workload } from "@/shared/types";
-import { GAP, NORMAL } from "./cardZoom";
 import { flowToProject, projectToFlow, sameInputs, type FlowEdge, type FlowNode, type FlowProject } from "./flowMapping";
 
 /** The part of the Web Storage API we use; injectable so tests run without a browser. */
@@ -17,7 +17,7 @@ export interface CanvasState extends FlowProject {
   notice: Notice | null;
   hydrate: () => void;
   flushDrag: () => void;
-  onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
+  onNodesChange: (changes: NodeChangeset<FlowNode>, grabbed?: string) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
   onConnect: (connection: Connection) => void;
   addNode: (kind: NodeKind, position?: XYPosition) => void;
@@ -98,31 +98,39 @@ function newElementId(prefix: string): string {
 /** Where a node added by clicking the palette goes: two columns per group. */
 const GRID_COLUMNS = 2;
 const GRID_ROWS = 4;
-const GRID_STEP = { x: 350, y: 166 };
 
 function gridPosition(count: number): XYPosition {
   const slot = count % (GRID_COLUMNS * GRID_ROWS);
   const layer = Math.floor(count / (GRID_COLUMNS * GRID_ROWS));
   return {
-    x: 40 + (slot % GRID_COLUMNS) * GRID_STEP.x + layer * GRID_COLUMNS * GRID_STEP.x,
-    y: 60 + Math.floor(slot / GRID_COLUMNS) * GRID_STEP.y,
+    x: 40 + (slot % GRID_COLUMNS) * CARD_STEP.x + layer * GRID_COLUMNS * CARD_STEP.x,
+    y: 60 + Math.floor(slot / GRID_COLUMNS) * CARD_STEP.y,
   };
 }
 
 function nextClickPosition(nodes: FlowNode[]): XYPosition {
   for (let index = 0; ; index++) {
     const point = gridPosition(index);
-    const occupied = nodes.some(({ position }) =>
-      Math.abs(position.x - point.x) < NORMAL.width + GAP &&
-      Math.abs(position.y - point.y) < NORMAL.height + GAP);
-    if (!occupied) return point;
+    if (!nodes.some(n => tooClose(n.position, point))) return point;
   }
+}
+
+function snapReleased(nodes: FlowNode[], released: Set<string>, grabbed?: string) {
+  const moving = nodes.filter(n => released.has(n.id));
+  if (!moving.length) return nodes;
+  const fixed = nodes.filter(n => !released.has(n.id));
+  const offset = snapOffset(moving.map(n => n.position), fixed.map(n => n.position),
+    moving.find(n => n.id === grabbed)?.position);
+  return nodes.map(n => released.has(n.id) ? {
+    ...n, position: { x: n.position.x + offset.x, y: n.position.y + offset.y },
+  } : n);
 }
 
 export function createCanvasStore(storage: StorageLike | null = browserStorage()): CanvasStore {
   let lastSaved: string | null = null;
   let saveBlocked = false;
   let retrySave = false;
+  let loadingSaved = false;
 
   const store = createStore<CanvasState>()((set, get) => {
     return {
@@ -197,10 +205,30 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
             notice = "reset-corrupt";
           }
         }
-        set({ ...(project && projectToFlow(project)), isHydrated: true, notice: saveBlocked ? "save-failed" : notice });
+        loadingSaved = !!result?.ok && !result.converted && !imported;
+        const flow = project && projectToFlow(project, !imported && result?.ok && result.converted);
+        set({ ...flow, isHydrated: true, notice: saveBlocked ? "save-failed" : notice });
+        loadingSaved = false;
       },
 
-      onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
+      onNodesChange: (changes, grabbed) => {
+        const previous = get().nodes;
+        let nodes = changes.applyTo(previous);
+        if (!changes.getByType("position").length && !changes.getByType("update").length &&
+          !changes.getByType("replace").length) return set({ nodes });
+        // Only a transition out of dragging is a release. Arrow keys send
+        // dragging=false too, and must commit without snapping.
+        const released = new Set(previous.filter(n => n.dragging && changes.getForNode(n.id)
+          .some(m => m.type === "position" && m.dragging === false)).map(n => n.id));
+        nodes = snapReleased(nodes, released, grabbed);
+        // The first actual move adopts the whole visible layout, including
+        // when the page closes before a pointer release.
+        const moved = get().savedPositions && nodes.some(({ id, position }, i) => {
+          const before = previous[i]?.id === id ? previous[i].position : previous.find(n => n.id === id)?.position;
+          return before && (position.x !== before.x || position.y !== before.y);
+        });
+        set({ nodes, ...(moved && { savedPositions: undefined }) });
+      },
       onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
       onConnect: (connection) => {
@@ -210,13 +238,29 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
 
       addNode: (kind, position) => {
         const { nodes } = get();
+        position = position && { x: Math.round(position.x), y: Math.round(position.y) };
+        const offset = position && snapOffset([position], nodes.map(n => n.position));
         const node: FlowNode = {
           id: newElementId("n"),
           type: "card",
-          position: position ?? nextClickPosition(nodes),
+          position: position && offset
+            ? { x: position.x + offset.x, y: position.y + offset.y } : nextClickPosition(nodes),
           data: { kind, componentKind: kindForService(kind, null), label: NODE_KIND_META[kind].label, service: null, plan: "free" },
         };
-        set({ nodes: [...nodes, node] });
+        // A fractional gap of 166 can subtract back to slightly less than 166.
+        // Continue in the snap direction to the next clear whole pixel.
+        if (offset) {
+          const up = offset.y < 0;
+          // At huge coordinates even a whole-pixel correction can round back to the same point.
+          for (let i = 0; i < nodes.length; i++) {
+            const obstacle = nodes.find(n => tooClose(n.position, node.position));
+            if (!obstacle) break;
+            const y = obstacle.position.y;
+            node.position.y = up ? Math.floor(y - CARD_STEP.y) : Math.ceil(y + CARD_STEP.y);
+          }
+        }
+        const all = [...nodes, node];
+        set({ nodes: all, savedPositions: new Map(all.map(n => [n.id, n.position])) });
       },
 
       setService: (nodeId, service) =>
@@ -251,6 +295,7 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
   });
 
   store.subscribe((state, prev) => {
+    if (loadingSaved) return;
     const retryNow = retrySave && !state.nodes.some(n => n.dragging);
     // A release can change only the dragging flag. Keyboard moves also arrive with dragging false.
     if (!retryNow && prev.isHydrated && sameInputs(state, prev) && state.nodes.every((n, i) =>

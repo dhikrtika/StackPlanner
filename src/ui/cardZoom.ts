@@ -24,7 +24,8 @@ export function minimumZoom(points: Point[]) {
   return required > BREAKPOINT ? required : MIN_ZOOM;
 }
 
-export function fitCards(points: Point[], width: number, height: number, minimum: number) {
+export function fitCards(points: Point[], width: number, height: number, minimum: number,
+  linePoints?: (floor: number) => Iterable<Point>) {
   if (!points.length) return null;
   const availableHeight = height - CONTROLS_HEIGHT;
   const xs = points.map(p => p.x);
@@ -39,7 +40,21 @@ export function fitCards(points: Point[], width: number, height: number, minimum
     const freeX = width - size.width - 2 * inset;
     const freeY = availableHeight - size.height;
     if (freeX < 0 || freeY < 0) return 0;
-    return Math.min(1, dx ? freeX / dx : 1, dy ? freeY / dy : 1);
+    const zoom = Math.min(1, dx ? freeX / dx : 1, dy ? freeY / dy : 1);
+    // Within a tier the lanes scale about the center of the card centers.
+    const floor = size.small ? MIN_ZOOM : BREAKPOINT;
+    if (linePoints && zoom >= floor) {
+      const cx = left + (dx + size.width / floor) / 2;
+      const cy = top + (dy + size.height / floor) / 2;
+      let limit = zoom;
+      for (const p of linePoints(floor)) {
+        limit = Math.min(limit, (width - 2 * GAP) / (2 * Math.abs(p.x - cx)),
+          (availableHeight - 2 * GAP) / (2 * Math.abs(p.y - cy)));
+      }
+      // Round down to whole percentages when outside lanes limit the view.
+      if (limit < zoom) return Math.floor(limit * 100) / 100;
+    }
+    return zoom;
   };
   const normal = fit(NORMAL);
   const preferred = normal >= BREAKPOINT ? normal : Math.min(BREAKPOINT - 0.01, fit(SMALL));

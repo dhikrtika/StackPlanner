@@ -1,0 +1,169 @@
+import { expect, test, type Page } from "@playwright/test";
+import { defaults, nineParts, source, twentyParts } from "../canvases";
+
+const twenty = { ...defaults, ...twentyParts,
+  nodes: twentyParts.nodes.map(n => ({ ...source, ...n, label: n.id })) };
+const paths = ".react-flow__edge-path";
+
+async function open(page: Page, data: unknown) {
+  await page.goto("/");
+  await page.evaluate(text => localStorage.setItem("stackplanner:project", text), JSON.stringify(data));
+  await page.goto("/app");
+}
+
+for (const project of [nineParts, twenty]) {
+  for (const shared of [false, true]) {
+    test(`${project.nodes.length} parts in ${shared ? "shared view" : "builder"} avoid every card`, async ({ page, request }, info) => {
+      await page.setViewportSize({ width: project === twenty ? 2200 : 1640, height: 940 });
+      if (shared) {
+        const id = "Routes" + String(project.nodes.length).padStart(2, "0");
+        expect((await request.put(info.config.metadata.fakeURL + "/fixture",
+          { data: { id, data: project, failures: 0 } })).ok()).toBe(true);
+        await page.goto("/p/" + id);
+      } else await open(page, project);
+      await expect(page.locator(paths)).toHaveCount(project.edges.length);
+      if (process.env.LINE_SHOTS) {
+        await page.getByRole("button", { name: /fit view/i }).click();
+        await page.mouse.move(1, 1);
+        await page.screenshot({ path: process.env.LINE_SHOTS + "/" + project.nodes.length + (shared ? "-shared" : "") + ".png" });
+      }
+      for (const target of [0.56, 0.64, 0.65, 1]) {
+        const errors = await page.locator(".react-flow__pane").evaluate(async (pane, { target, edges }) => {
+          const scale = () => new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")!).transform).a;
+          pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true,
+            deltaY: -500 * Math.log2(target / scale()) }));
+          await new Promise(requestAnimationFrame);
+          const errors: string[] = [];
+          if (Math.abs(scale() - target) > 0.00001) errors.push("zoom " + scale());
+          const cards = new Map(Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node"),
+            el => [el.dataset.id, el.querySelector('[data-testid="canvas-card"]')!.getBoundingClientRect()]));
+          for (const { id, source, target } of edges) {
+            const edge = document.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
+            const path = edge.querySelector<SVGPathElement>(".react-flow__edge-path")!;
+            const matrix = path.getScreenCTM()!;
+            const at = (d: number) => path.getPointAtLength(d).matrixTransform(matrix);
+            const length = path.getTotalLength(), start = at(0), end = at(length);
+            const a = cards.get(source)!, b = cards.get(target)!;
+            if (Math.abs(start.x - a.right) > 0.1 || start.y < a.top || start.y > a.bottom ||
+              Math.hypot(end.x - b.left, end.y - b.top - b.height / 2) > 0.1) errors.push(id + " detached");
+            for (let d = 0; d < length; d++) {
+              const p = at(d);
+              if ([...cards.values()].some(c => p.x > c.left + 0.1 && p.x < c.right - 0.1 &&
+                p.y > c.top + 0.1 && p.y < c.bottom - 0.1)) {
+                errors.push(id + " crosses a card");
+                break;
+              }
+            }
+          }
+          for (const id of new Set(edges.map(e => e.target))) {
+            const box = cards.get(id)!;
+            const arrows = Array.from(document.querySelectorAll(".react-flow__edge polygon"),
+              el => el.getBoundingClientRect()).filter(r => Math.hypot(r.right - box.left,
+                r.top + r.height / 2 - box.top - box.height / 2) < 0.1);
+            if (arrows.length !== 1 || Math.abs(arrows[0].width - (7 + 0.7 * scale())) > 0.1 ||
+              Math.abs(arrows[0].height - 1.44 * arrows[0].width) > 0.1) errors.push(id + " arrow");
+          }
+          return errors;
+        }, { target, edges: project.edges });
+        expect(errors, String(target)).toEqual([]);
+      }
+    });
+  }
+}
+
+const layout = {
+  ...defaults,
+  nodes: [[30, 240], [620, 240], [320, 50], [30, 530], [620, 530]]
+    .map(([x, y], i) => ({ ...source, x, y, id: String(i) })),
+  edges: [{ id: "one", source: "0", target: "1" }, { id: "two", source: "3", target: "4" }],
+};
+
+test("a temporary obstacle detours only the blocked path until it clears mid-drag", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await open(page, layout);
+  await expect(page.locator(paths)).toHaveCount(2);
+  const read = () => page.locator(paths).evaluateAll(els => els.map(el => el.getAttribute("d")));
+  const before = await read();
+  const box = (await page.locator('.react-flow__node[data-id="2"]').boundingBox())!;
+  const x = box.x + 40, y = box.y + 30;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 190, { steps: 4 });
+  const blocked = await read();
+  expect(blocked[0]).not.toEqual(before[0]);
+  expect(blocked[1]).toEqual(before[1]);
+  if (process.env.LINE_SHOTS) await page.screenshot({ path: process.env.LINE_SHOTS + "/blocked.png" });
+  await page.mouse.move(x, y + 350, { steps: 4 });
+  expect(await read()).toEqual(before);
+  if (process.env.LINE_SHOTS) await page.screenshot({ path: process.env.LINE_SHOTS + "/clear.png" });
+  await page.mouse.up();
+});
+
+test("overlapping parts retain a selectable fallback", async ({ page }) => {
+  await open(page, { ...layout, nodes: [layout.nodes[0], { ...layout.nodes[0], id: "1" }], edges: layout.edges.slice(0, 1) });
+  const path = page.locator(paths);
+  await expect(path).toHaveCount(1);
+  const p = await path.evaluate((el: SVGPathElement) => {
+    const p = el.getPointAtLength(el.getTotalLength() / 2).matrixTransform(el.getScreenCTM()!);
+    return [p.x, p.y];
+  });
+  await page.mouse.click(p[0], p[1]);
+  await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
+  const selected = page.locator(".react-flow__edge.selected");
+  const stroke = await selected.locator(paths).evaluate(el => getComputedStyle(el).stroke);
+  await expect(selected.locator("polygon")).toHaveCSS("fill", stroke);
+  await page.keyboard.press("Delete");
+  await expect(path).toHaveCount(0);
+});
+
+test("keyboard movement restores the path and group dragging redraws only affected lines", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await open(page, layout);
+  await expect(page.locator(paths)).toHaveCount(2);
+  const card = (id: number) => page.locator(`.react-flow__node[data-id="${id}"]`);
+  const first = page.locator(paths).first();
+  const before = await first.getAttribute("d");
+  await card(2).focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 10; i++) await page.keyboard.press("Shift+ArrowDown");
+  expect(await first.getAttribute("d")).not.toBe(before);
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowDown");
+  expect(await first.getAttribute("d")).toBe(before);
+  const start = (await card(0).boundingBox())!;
+  const end = (await card(1).boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.move(start.x - 15, start.y - 15);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width + 15, end.y + end.height + 15, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+  const changes = await page.evaluateHandle(() => {
+    const counts = [0, 0];
+    document.querySelectorAll(".react-flow__edge-path").forEach((el, i) =>
+      new MutationObserver(records => counts[i] += records.length).observe(el, { attributeFilter: ["d"] }));
+    return counts;
+  });
+  const box = (await card(0).boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y + 60, { steps: 3 });
+  await page.mouse.up();
+  expect((await card(1).boundingBox())!.y).toBeCloseTo(box.y + 4);
+  expect((await card(0).boundingBox())!.y).toBeCloseTo(box.y + 4);
+  expect(await changes.jsonValue()).toEqual([4, 0]);
+});
+
+test("keyboard moves and release close to a neighbor leave distant lanes alone", async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 940 });
+  await open(page, nineParts);
+  const line = page.locator('.react-flow__edge[data-id="server2-cache"] .react-flow__edge-path');
+  const before = await line.getAttribute("d");
+  const moved = page.locator('.react-flow__node[data-id="frontend"]');
+  await moved.focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowRight");
+  expect(await line.getAttribute("d")).toBe(before);
+  await moved.blur();
+  expect(await line.getAttribute("d")).toBe(before);
+});

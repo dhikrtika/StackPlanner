@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Project } from "@/shared/types";
-import { styleEdges } from "./edgeStyle";
 import { CardFlow } from "./CardFlow";
 import { cardTraffic, TrafficContext } from "./traffic";
 import { flowToProject, projectToFlow } from "./flowMapping";
@@ -16,7 +15,6 @@ export function SharedView({ project }: { project: Project }) {
   const router = useRouter();
   const [flow] = useState(() => projectToFlow(project));
   const { nodes, edges } = flow;
-  const [styledEdges] = useState(() => styleEdges(edges));
   const [traffic] = useState(() => cardTraffic(flowToProject(flow, "traffic")));
   const [failed, setFailed] = useState(false);
 
@@ -55,7 +53,7 @@ export function SharedView({ project }: { project: Project }) {
           <ReactFlowProvider initialNodes={nodes}>
             <CardFlow
               nodes={nodes}
-              edges={styledEdges}
+              edges={edges}
               ariaLabelConfig={{ "node.a11yDescription.default": "" }}
               nodesFocusable
               edgesFocusable={false}

@@ -54,6 +54,7 @@ for (const [width, height] of [[1440, 900], [1100, 800]]) {
 }
 
 test("forced colors keep a distinct border on the selected plan", async ({ page }) => {
+  await page.setViewportSize({ width: 800 + 350 * nodes.length, height: 900 });
   await page.addInitScript(p => localStorage.setItem("stackplanner:project", JSON.stringify(p)), project);
   await page.goto("/app");
   await page.getByTestId("canvas-card").first().click();

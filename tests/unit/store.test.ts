@@ -1,6 +1,7 @@
 import { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
-import { serializeProject } from "@/core/project";
+import * as placement from "@/core/cardPositions";
+import { isValidProjectId, serializeProject, validateProject } from "@/core/project";
 import { STORAGE_KEYS } from "@/shared/constants";
 import type { Project } from "@/shared/types";
 import * as mapping from "@/ui/flowMapping";
@@ -808,8 +809,10 @@ describe("editing version 3", () => {
     store.getState().hydrate();
     expect(store.getState().nodes.map((n) => n.data.kind)).toEqual(looks);
     const position = { x: -85, y: 320 };
+    const displayed = store.getState().nodes.map(n => n.position);
     store.getState().onNodesChange(new NodeChangeset([{ type: "position", id: "cdn", position }]));
     const expected = structuredClone(full);
+    expected.nodes.forEach((n, i) => Object.assign(n, displayed[i]));
     Object.assign(expected.nodes[1], position);
     expect(savedProject(storage)).toStrictEqual(expected);
     createCanvasStore(storage).getState().hydrate();
@@ -833,9 +836,88 @@ describe("editing version 3", () => {
   });
 });
 
+describe("display positions", () => {
+  const key = STORAGE_KEYS.project;
+  const original = { ...saved, nodes: saved.nodes.map((n, i) => ({ ...n, x: i * 200.25 })) };
+
+  it("keeps fractional coordinates through rename and adopts the visible places on click-add", () => {
+    const text = JSON.stringify(original);
+    const storage = memoryStorage({ [key]: text });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    const positions = () => store.getState().nodes.map(n => n.position);
+    const displayed = positions();
+    expect(displayed).toEqual([{ x: 0, y: 0 }, { x: 350, y: 0 }]);
+    expect(storage.getItem(key)).toBe(text);
+    store.setState({ name: "Renamed" });
+    expect(storage.getItem(key)).toContain('"x":200.25,"y":0');
+    state.addNode("llm");
+    expect(positions()).toEqual([...displayed, { x: 40, y: 226 }]);
+    const adopted = original.nodes.map((n, i) => ({ ...n, ...displayed[i] }));
+    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(adopted);
+    state.onNodesChange(new NodeChangeset([{ type: "remove", id: store.getState().nodes[2].id }]));
+    expect(positions()).toEqual(displayed);
+    expect(savedProject(storage)).toEqual({ ...original, nodes: adopted, name: "Renamed" });
+    state.onNodesChange(new NodeChangeset([{ type: "position", id: "a", position: { x: 1, y: 0 }, dragging: false }]));
+    expect(savedProject(storage).nodes.map(n => n.x)).toEqual([1, 350]);
+  });
+
+  it("snaps a drop and a whole selection without moving the other cards", () => {
+    const storage = memoryStorage({ [key]: JSON.stringify(saved) });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    state.addNode("database", { x: 99, y: 45 });
+    const positions = () => store.getState().nodes.map(n => n.position);
+    expect(positions()[2]).toEqual({ x: 0, y: 166 });
+    expect(savedProject(storage).nodes.slice(0, 2)).toEqual(saved.nodes.map((n, i) => ({ ...n, x: i * 350 })));
+    const writes = vi.spyOn(storage, "setItem");
+    for (const dragging of [true, false]) {
+      state.onNodesChange(new NodeChangeset(["a", "b"].map((id, i) => ({
+        type: "position", id, position: { x: 35 + i * 350, y: 210 }, dragging,
+      }))));
+    }
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(positions()).toEqual([{ x: 0, y: 332 }, { x: 350, y: 332 }, { x: 0, y: 166 }]);
+    expect(savedProject(storage).nodes.map(n => n.x)).toEqual([0, 350, 0]);
+  });
+
+  it("does not pull a displayed card back when its original neighbor is deleted", () => {
+    const text = JSON.stringify(original, null, 2);
+    const storage = memoryStorage({ [key]: text });
+    const store = createCanvasStore(storage);
+    const state = store.getState();
+    state.hydrate();
+    state.selectNode("b");
+    expect(storage.getItem(key)).toBe(text);
+    state.onEdgesChange(new EdgeChangeset([{ type: "remove", id: "e" }]));
+    expect(savedProject(storage).nodes).toEqual(original.nodes);
+    state.onConnect({ source: "a", target: "b", sourceHandle: null, targetHandle: null });
+    expect(savedProject(storage).nodes).toEqual(original.nodes);
+    state.onEdgesChange(new EdgeChangeset([{ type: "remove", id: store.getState().edges[0].id }]));
+    state.onNodesChange(new NodeChangeset([{ type: "remove", id: "a" }]));
+    expect(store.getState().nodes[0].position.x).toBe(350);
+    expect(savedProject(storage).nodes).toEqual([original.nodes[1]]);
+  });
+
+  it("snaps the grabbed member even when it is last in the selection", () => {
+    const store = createCanvasStore(null);
+    const state = store.getState();
+    for (let i = 0; i < 3; i++) state.addNode("database");
+    const ids = store.getState().nodes.map(n => n.id);
+    for (const dragging of [true, false]) {
+      state.onNodesChange(new NodeChangeset(ids.slice(0, 2).map((id, i) => ({
+        type: "position", id, position: { x: -300 + i * 350, y: 60 }, dragging,
+      }))), ids[1]);
+    }
+    expect(store.getState().nodes.map(n => n.position.x)).toEqual([-310, 40, 40]);
+  });
+});
+
 describe("drag saves", () => {
-  function setup() {
-    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+  function setup(project = saved) {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(project) });
     const store = createCanvasStore(storage);
     const state = store.getState();
     state.hydrate();
@@ -848,6 +930,44 @@ describe("drag saves", () => {
     }
     return { storage, store, state, reads, writes, move };
   }
+
+  it.each([1, 2])("reloads the snapped layout after adding while holding %i selected cards", count => {
+    const { storage, store, state } = setup();
+    const held = saved.nodes.slice(0, count);
+    state.onNodesChange(new NodeChangeset(held.map(({ id }) => ({ type: "select", id, selected: true }))));
+    function drag(dragging: boolean) {
+      state.onNodesChange(new NodeChangeset(held.map(({ id }, i) => ({
+        type: "position", id, position: { x: 80.4 + i * 350, y: 500 }, dragging,
+      }))), "a");
+    }
+    drag(true);
+    state.addNode("database");
+    expect(savedProject(storage).nodes[0].x).toBe(80.4);
+    drag(false);
+    const visible = store.getState().nodes.map(n => n.position);
+    expect(visible[0]).toEqual({ x: 40, y: 500 });
+    if (count === 2) expect(visible[1]).toEqual({ x: 390, y: 500 });
+    const reload = createCanvasStore(storage);
+    reload.getState().hydrate();
+    expect(reload.getState().nodes.map(n => n.position)).toEqual(visible);
+  });
+
+  it("keeps the original crowded positions on selection and a stationary release", () => {
+    const { storage, state, writes, move } = setup(mapping.flowToProject(mapping.projectToFlow(saved)));
+    state.selectNode("a");
+    move(0);
+    move(0, false);
+    expect(savedProject(storage)).toEqual(saved);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each(["update", "replace"] as const)("adopts visible positions when a node %s moves a card", type => {
+    const { storage, store, state } = setup();
+    const item = { ...store.getState().nodes[0], position: { x: -10, y: 0 } };
+    state.onNodesChange(new NodeChangeset([{ type, id: item.id, item }]));
+    expect(store.getState().nodes[0].position.x).toBe(-10);
+    expect(savedProject(storage).nodes.map(n => n.x)).toEqual([-10, 350]);
+  });
 
   it("defers only the drag, including multi-selection, until the final position", () => {
     const { storage, state, reads, writes, move } = setup();
@@ -1004,4 +1124,135 @@ describe("drag saves", () => {
     move(12, false);
     expect(savedProject(storage)).toEqual(shared);
   });
+});
+
+it.each([v1, v2])("preserves fractional imports over old save %#", text => {
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: text });
+  const imported = { ...shared, nodes: [{ ...shared.nodes[0], x: 30.25, y: -10.75 }] };
+  expect(queueImport(imported, storage)).toBe(true);
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  expect(store.getState().nodes[0].position).toEqual({ x: 30.25, y: -10.75 });
+  expect(savedProject(storage)).toEqual(imported);
+});
+
+function checkReload(points: { x: number; y: number }[], drop?: { x: number; y: number }) {
+  const nodes = points.map((p, i) => ({ ...saved.nodes[0], id: String(i), ...p }));
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: JSON.stringify({ ...defaults, nodes, edges: [] }) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  store.getState().addNode("database", drop);
+  const visible = store.getState().nodes;
+  const added = visible.at(-1)!;
+  expect(visible.slice(0, -1).some(n => placement.tooClose(n.position, added.position))).toBe(false);
+  expect(savedProject(storage).nodes.slice(0, nodes.length)).toEqual(
+    nodes.map((n, i) => ({ ...n, ...visible[i].position })));
+  const reload = createCanvasStore(storage);
+  reload.getState().hydrate();
+  const after = reload.getState().nodes;
+  expect(after).toHaveLength(nodes.length + 1);
+  expect(after.map(n => n.position)).toEqual(visible.map(n => n.position));
+}
+
+it("reloads additions without any shift across 1 to 200 cards", () => {
+  let seed = 12345;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let count = 1; count <= 200; count++) {
+    const origin = count % 3 === 0 ? -1e10 : count % 3 === 1 ? 1e10 : 0;
+    const point = () => ({ x: origin + random() * 3000 - 1500, y: random() * 2000 - 1000 });
+    const points = Array.from({ length: count }, point);
+    if (count % 2) points.forEach(p => { p.x = Math.round(p.x); p.y = Math.round(p.y); });
+    checkReload(points, point());
+  }
+});
+
+it.each([[210, 110], [200, 90]])("keeps a click-add in place on a %i by %i grid", (dx, dy) => {
+  checkReload(Array.from({ length: 14 }, (_, i) => ({ x: 40 + i % 4 * dx, y: 60 + Math.floor(i / 4) * dy })));
+});
+
+it("keeps 1000 random clicks and drops stable through reload with duplicate pairs", () => {
+  let seed = 12345;
+  const random = (max: number) => (seed = seed * 16807 % 2147483647) % max;
+  for (let i = 0; i < 1000; i++) {
+    const dx = 100 + random(151), dy = 100 + random(151);
+    const points = [0, 0, 1, 2, 3, 4, 4, 5].map(j => ({ x: 40 + j % 3 * dx, y: 60 + Math.floor(j / 3) * dy }));
+    checkReload(points, i % 2 ? { x: random(1400) - 200, y: random(900) - 200 } : undefined);
+  }
+});
+
+it("keeps drops clear of the visible layout even over hidden original positions", () => {
+  let seed = 12345;
+  const random = (max: number) => (seed = seed * 16807 % 2147483647) % max;
+  for (let i = 0; i < 1000; i++) {
+    const points = Array.from({ length: 8 }, () => ({ x: random(800) + i % 2 * 0.25, y: random(600) + i % 2 * 0.75 }));
+    checkReload(points, { x: random(1200), y: random(900) });
+  }
+});
+
+it("keeps fractional places on a clear canvas and accepts an old placed ID as ordinary text", () => {
+  const node = { ...shared.nodes[0], id: "n_placed_example", x: 10.25, y: -50.75 };
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject({ ...shared, nodes: [node] }) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  store.getState().addNode("database", { x: 10, y: 0 });
+  expect(savedProject(storage).nodes).toEqual([node, expect.objectContaining({ x: 10.25, y: 115.25 })]);
+});
+
+it("saves two successive additions at the visible places with ordinary IDs", () => {
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  const drop = { x: 925, y: -70 };
+  store.getState().addNode("database", drop);
+  expect(store.getState().savedPositions).toEqual(new Map(store.getState().nodes.map(n => [n.id, n.position])));
+  expect(store.getState().nodes[2].position).toEqual(drop);
+  store.getState().addNode("llm");
+  const state = store.getState();
+  const project = savedProject(storage);
+  expect(mapping.flowToProject(state)).toEqual(project);
+  expect(validateProject(project).ok).toBe(true);
+  for (const { id } of project.nodes.slice(2)) {
+    expect(id.startsWith("n_") && isValidProjectId(id.slice(2))).toBe(true);
+  }
+  const reload = createCanvasStore(storage);
+  reload.getState().hydrate();
+  expect(reload.getState().nodes).toEqual(state.nodes);
+});
+
+it("keeps the saved coordinates of a free drop when another part is clicked", () => {
+  const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(shared) });
+  const store = createCanvasStore(storage);
+  store.getState().hydrate();
+  const drop = { x: 750.25, y: 60.75 };
+  store.getState().addNode("database", drop);
+  expect(store.getState().nodes[1].position).toEqual({ x: 750, y: 61 });
+  const before = savedProject(storage).nodes;
+  store.getState().addNode("llm");
+  expect(savedProject(storage).nodes.slice(0, 2)).toEqual(before);
+});
+
+it.each([-1, 1])("bounds drop corrections near huge coordinates in direction %i", direction => {
+  // At these magnitudes the nearest representable gap can be less than 166.
+  const nodes = [2e16 + 4, 3e16 + 4, 1e17].map((y, i) => ({
+    ...shared.nodes[0], id: String(i), x: i * 400, y,
+  }));
+  const original = serializeProject({ ...shared, nodes });
+  const close = placement.tooClose;
+  using collision = vi.spyOn(placement, "tooClose");
+  for (const { x, y } of nodes) {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: original });
+    const store = createCanvasStore(storage);
+    store.getState().hydrate();
+    // Fail synchronously even if the correction loop never makes progress.
+    let checks = 0;
+    collision.mockImplementation((a, b) => {
+      if (++checks > nodes.length ** 2) throw Error("Drop exceeded one scan per existing card");
+      return close(a, b);
+    });
+    store.getState().addNode("database", { x, y: y + direction * 64 });
+    const after = savedProject(storage).nodes;
+    expect(after).toHaveLength(nodes.length + 1);
+    expect(after.slice(0, -1)).toEqual(nodes);
+    expect((after.at(-1)!.y - y) * direction).toBeGreaterThan(0);
+  }
 });

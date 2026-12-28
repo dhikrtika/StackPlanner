@@ -1,38 +1,51 @@
 "use client";
 
 import {
-  ControlButton, Controls, ReactFlow, SmoothStepEdge, useInternalNode, useReactFlow, useViewportStore,
-  type BuiltInEdge, type EdgeProps, type ReactFlowProps,
+  ControlButton, Controls, ReactFlow, BaseEdge, useReactFlow, useViewportStore,
+  type EdgeProps, type ReactFlowProps,
 } from "@xyflow/react";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { cardSize, fitCards, minimumZoom } from "./cardZoom";
-import type { FlowNode } from "./flowMapping";
+import { createRouting, roundedPath, type LineGeometry } from "./edgeStyle";
+import type { FlowEdge, FlowNode } from "./flowMapping";
 import { FitIcon } from "./icons";
 import { kindName } from "./nodes/KindIcon";
 import { CardTooltip } from "./nodes/CardTooltip";
 import { useTraffic } from "./traffic";
 import { cardDescription, nodeTypes } from "./nodes/ShapeNode";
 
-// React Flow measures handles at their outer rims. Draw to the centers instead,
-// using the same zoom as the cards even before the next resize observation.
-function CardEdge(props: EdgeProps) {
-  const zoom = useViewportStore(s => s.transform[2]);
-  const source = useInternalNode(props.source)?.internals.positionAbsolute;
-  const target = useInternalNode(props.target)?.internals.positionAbsolute;
-  if (!source || !target) return null;
-  const size = cardSize(zoom);
+type DisplayEdge = FlowEdge & { data: { line?: LineGeometry } };
+
+function CardEdge({ id, data }: EdgeProps<DisplayEdge>) {
+  if (!data?.line) return null;
+  const { points, arrow, zoom, clearance } = data.line;
+  const { x, y } = points[points.length - 1];
+  const length = 7 / zoom + 0.7, half = 0.72 * length;
   return (
-    <SmoothStepEdge
-      {...props}
-      sourceX={source.x + size.width / zoom}
-      sourceY={source.y + size.height / (2 * zoom)}
-      targetX={target.x}
-      targetY={target.y + size.height / (2 * zoom)}
-    />
+    <>
+      <BaseEdge id={id} path={roundedPath(points, zoom, clearance)} style={{ strokeWidth: 1 }} />
+      {arrow && <polygon points={`${x},${y} ${x - length},${y - half} ${x - length},${y + half}`}
+        fill="var(--xy-edge-stroke)" />}
+    </>
   );
 }
 
-const edgeTypes = { smoothstep: CardEdge };
+// Keep the same React Flow edge for every line whose drawing hasn't changed.
+export function createDisplayEdges() {
+  const cache = new WeakMap<FlowEdge, DisplayEdge>();
+  return (edges: FlowEdge[], lines: Map<string, LineGeometry>) => edges.map(edge => {
+    const cached = cache.get(edge);
+    const a = cached?.data.line, b = lines.get(edge.id);
+    if (cached && a && b && a.arrow === b.arrow && a.zoom === b.zoom && a.clearance === b.clearance &&
+      (a.points === b.points || (a.points.length === b.points.length &&
+        a.points.every((p, i) => p.x === b.points[i].x && p.y === b.points[i].y)))) return cached;
+    const displayed = { ...edge, data: { ...edge.data, line: b } };
+    cache.set(edge, displayed);
+    return displayed;
+  });
+}
+
+const edgeTypes = { default: CardEdge };
 
 function GaugeHint() {
   // Controls end at 95px. Leave an 8px gap, 28rem for the text and 1.5rem on the right.
@@ -43,7 +56,7 @@ function GaugeHint() {
   );
 }
 
-type Props = ReactFlowProps<FlowNode, BuiltInEdge> & { nodes: FlowNode[] };
+type Props = ReactFlowProps<FlowNode, FlowEdge> & { nodes: FlowNode[]; edges: FlowEdge[] };
 
 export function createDisplayNodes(results: ReturnType<typeof useTraffic>["cards"]) {
   const labels = new WeakMap<FlowNode["data"], string>();
@@ -112,23 +125,38 @@ export function CardFlow({ nodes, fitView, ...props }: Props) {
     if (zoom < minZoom) void zoomTo(minZoom);
   }, [minZoom, zoom, zoomTo]);
 
-  const fitted = useMemo(() => fitCards(points, width, height, minZoom),
-    [points, width, height, minZoom]);
-  const fit = () => fitted && void setViewport(fitted);
-
   const { cards: results } = useTraffic();
 
   // Match the hit area and keyboard focus ring to the inverse-scaled card.
   const display = useMemo(() => createDisplayNodes(results), [results]);
   const displayed = useMemo(() => display(nodes, zoom), [display, nodes, zoom]);
 
+  const route = useMemo(() => createRouting(), []);
+  const fit = () => {
+    const fitted = fitCards(points, width, height, minZoom, props.edges.length ? floor =>
+      Array.from(route(settled, props.edges, floor).lines.values()).flatMap(line => line.points) : undefined);
+    if (fitted) void setViewport(fitted);
+  };
+  const drawing = useMemo(() => route(nodes, props.edges, zoom), [route, nodes, props.edges, zoom]);
+  // Every move during this gesture compares against the last committed layout.
+  useLayoutEffect(() => {
+    if (nodes === settled) drawing.commit();
+  }, [nodes, settled, drawing]);
+
+  const displayEdges = useMemo(() => createDisplayEdges(), []);
+  const edges = useMemo(() => displayEdges(props.edges, drawing.lines), [displayEdges, props.edges, drawing]);
+
   return (
-    <ReactFlow<FlowNode, BuiltInEdge>
+    <ReactFlow<FlowNode, FlowEdge>
       {...props}
       nodes={displayed}
+      edges={edges}
       className="@container"
       onKeyDownCapture={event => {
         const node = event.target as HTMLElement;
+        if (node.matches(".react-flow__nodesselection-rect") && event.key.startsWith("Arrow")) {
+          setMovingByKey(nodes.find(n => n.selected)?.id ?? null);
+        }
         if (!node.matches(".react-flow__node")) return;
         if (!node.classList.contains("selected")) {
           // React Flow treats Escape on an unselected node as a selection request.

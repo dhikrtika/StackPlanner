@@ -36,8 +36,9 @@ test("repeated edge IDs draw a line to each target without changing the save", a
 });
 
 for (const [i, text] of [v1, v2].entries()) {
-  test(`version ${i + 1} preserves the original and reopens at the same rounded positions`, async ({ page }) => {
+  test(`version ${i + 1} preserves the original and spreads only the display`, async ({ page }) => {
     const old = JSON.parse(text);
+    const displayedX = i ? [-11, 339, 689, 350, 700, 0] : [-11, 339, 689, 240];
     await open(page, text);
     const check = async () => {
       await expect(page.getByTestId("canvas-card")).toHaveCount(old.nodes.length);
@@ -52,7 +53,7 @@ for (const [i, text] of [v1, v2].entries()) {
           const matrix = new DOMMatrix(getComputedStyle(el).transform);
           return [matrix.e, matrix.f];
         });
-        expect(pos.map(Math.round)).toEqual([Math.round(x), Math.round(y)]);
+        expect(pos).toEqual([displayedX[i], Math.round(y)]);
       }
       expect(await page.evaluate(() => localStorage.getItem("stackplanner:project-before-v3"))).toBe(text);
     };
