@@ -7,7 +7,6 @@ type Run = {
   piece: Piece; segment: number; order: number; start: number; end: number;
   at: number; lo: number; hi: number; zoom: number;
 };
-type Fork = { run: Run; at: number };
 type Crossing = { horizontal: boolean; winner: Run };
 
 export const arrowLength = (width: number) => 7 + 0.7 * width;
@@ -70,30 +69,12 @@ export function cutCrossings(lines: Iterable<LineGeometry>) {
       }
     }
   }
-  const forks: Fork[] = [];
-  for (const [at, crossings] of rowCrossings) openGaps(rows.get(at)!, crossings, true, forks);
-  for (const [at, crossings] of columnCrossings) openGaps(cols.get(at)!, crossings, false, forks);
-  // A blocked fork limits the radius of nearby bends. Insert from the end so earlier
-  // segment indices and distances remain valid, and leave the route itself untouched.
-  for (const { run, at } of forks.sort((a, b) => b.run.segment - a.run.segment ||
-    Math.abs(b.at - b.run.start) - Math.abs(a.at - a.run.start))) {
-    const { piece, segment, start } = run;
-    const a = piece.points[segment - 1], b = piece.points[segment];
-    const distance = Math.abs(at - start);
-    piece.points = piece.points.toSpliced(segment, 0, a.y === b.y ? { x: at, y: a.y } : { x: a.x, y: at });
-    for (const gap of piece.gaps ?? []) {
-      if (gap.segment > segment) gap.segment++;
-      else if (gap.segment === segment && gap.from >= distance) {
-        gap.segment++;
-        gap.from -= distance;
-        gap.to -= distance;
-      }
-    }
-  }
+  for (const [at, crossings] of rowCrossings) openGaps(rows.get(at)!, crossings, true);
+  for (const [at, crossings] of columnCrossings) openGaps(cols.get(at)!, crossings, false);
 }
 
 // Decide once in lane coordinates, then copy each cut to every stroke that passes through it.
-function openGaps(runs: Run[], crossings: Map<number, Crossing>, horizontal: boolean, forks: Fork[]) {
+function openGaps(runs: Run[], crossings: Map<number, Crossing>, horizontal: boolean) {
   const zoom = runs[0].zoom, tolerance = lineTolerance(zoom);
   const half = 5 / zoom, minimum = 2 / zoom, spacing = 2 * half + minimum;
   const stops = new Set(runs.flatMap(run => [run.lo, run.hi]));
@@ -105,10 +86,8 @@ function openGaps(runs: Run[], crossings: Map<number, Crossing>, horizontal: boo
     const room = Math.min(at - centers[i - 1], centers[i + 1] - at);
     if (!stops.has(at)) return room >= tolerance;
     // At a fork keep an isolated tie, but never merge across the join or cut under a thicker stroke.
-    if (room >= spacing && runs.every(run => at < run.lo || at > run.hi ||
-      run.piece.width === crossing.winner.piece.width)) return true;
-    for (const run of runs) if (inside(run, at)) forks.push({ run, at });
-    return false;
+    return room >= spacing && runs.every(run => at < run.lo || at > run.hi ||
+      run.piece.width === crossing.winner.piece.width);
   });
   for (let i = 0; i < centers.length; i++) {
     if (!cuts[i]) continue;

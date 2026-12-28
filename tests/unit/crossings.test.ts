@@ -91,7 +91,7 @@ for (const zoom of [0.56, 0.65, 1, 1.5]) {
     expect([...sample].flatMap(([id, l]) => gaps(l).map(() => id))).toEqual(["server1-queue"]);
     const [gap] = gaps(sample.get("server1-queue")!);
     expect((gap.to - gap.from) * zoom).toBeCloseTo(10);
-    let checked = 0, shortened = 0, affected = 0;
+    let checked = 0, blocked = 0, shortened = 0, affected = 0;
     for (const { nodes, edges } of randomLayouts(576, Number(process.env.CROSS_COUNT ?? 20))) {
       const cards = nodes.map(({ id, x, y }) => ({ id, type: "card" as const,
         position: { x, y }, data: { ...source, componentKind: source.kind } }));
@@ -107,24 +107,47 @@ for (const zoom of [0.56, 0.65, 1, 1.5]) {
             cuts: p.gaps?.filter(g => g.segment === i + 1) ?? [] };
         })));
       const before = shortened;
+      const pairs = [];
       for (const h of runs.filter(s => s.flat)) for (const v of runs.filter(s => !s.flat)) {
         const x = v.at, y = h.at;
         if (x <= h.lo + 1e-7 || x >= h.hi - 1e-7 || y <= v.lo + 1e-7 || y >= v.hi - 1e-7) continue;
+        pairs.push({ h, v, x, y });
+      }
+      for (const { h, v, x, y } of pairs) {
         const group = runs.filter(s => s.flat ? Math.abs(s.at - y) < 1e-7 && s.lo + 1e-7 < x && x < s.hi - 1e-7 :
           Math.abs(s.at - x) < 1e-7 && s.lo + 1e-7 < y && y < s.hi - 1e-7);
         const winner = group.sort((a, b) => b.width - a.width || a.order - b.order)[0];
+        const under = winner.flat ? v : h;
+        const position = under.flat ? x : y;
+        const lane = runs.filter(s => s.flat === under.flat && Math.abs(s.at - under.at) < 1e-7);
+        const ends = lane.flatMap(s => [s.lo, s.hi]);
+        let closed = false;
+        if (ends.some(n => Math.abs(n - position) < 1e-7)) {
+          // Coincident runs share the lowest coordinate. Even a rounding sliver leaves no room.
+          const at = Math.min(...runs.filter(s => s.flat !== under.flat &&
+            Math.abs(s.at - position) < 1e-7).map(s => s.at));
+          const touching = lane.filter(s => s.lo <= at && at <= s.hi);
+          // Allow a 10 px opening plus 2 px of stroke before the next join or crossing.
+          const nearby = (n: number) => n !== at && Math.abs(n - at) < 12 / zoom;
+          const crowded = ends.some(nearby) || pairs.some(p =>
+            under.flat ? p.y === y && nearby(p.x) : p.x === x && nearby(p.y));
+          closed = crowded || touching.some(s => s.width !== winner.width);
+          if (closed) blocked++;
+        }
         for (const s of [h, v]) {
           const d = Math.abs((s.flat ? x : y) - s.start);
           const cut = s.cuts.find(g => g.from < d && d < g.to);
-          if (!!cut === (s.flat === winner.flat)) throw Error(JSON.stringify({ h, v, winner, d }));
+          const shouldOpen = s === under && !closed;
+          if (!!cut !== shouldOpen) throw Error(JSON.stringify({ h, v, winner, d, closed, shouldOpen }));
           if (cut && Math.min(d - cut.from, cut.to - d) * zoom < 4.99999) shortened++;
         }
         checked++;
       }
       if (shortened > before) affected++;
     }
-    console.log({ zoom, checked, shortened, affected });
-    expect(checked).toBeGreaterThan(100);
+    console.log({ zoom, checked, blocked, shortened, affected });
+    expect(blocked).toBeGreaterThan(0);
+    expect(checked - blocked).toBeGreaterThan(100);
   });
 }
 
