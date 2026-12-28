@@ -112,3 +112,13 @@ export const twentyParts = {
     ["worker", "index"], ["worker", "replica"], ["api", "queue"], ["worker", "cache"], ["mailer", "events"],
   ].map(([source, target]) => ({ id: source + "-" + target, source, target })),
 };
+
+export const busy = {
+  ...defaults,
+  workload: { ...defaults.workload, dau: 1_000_000 },
+  nodes: twentyParts.nodes.map(n => ({ ...source, ...n, label: n.id,
+    kind: n.x ? "server" as const : "frontend" as const })),
+  edges: [...twentyParts.edges.slice(0, 28),
+    { id: "cache-worker", source: "cache", target: "worker" },
+    { id: "events-mailer", source: "events", target: "mailer" }],
+};

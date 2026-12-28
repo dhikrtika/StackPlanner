@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { defaults, nineParts, source, twentyParts } from "../canvases";
+import { busy, defaults, nineParts, source, twentyParts } from "../canvases";
 
 const twenty = { ...defaults, ...twentyParts,
   nodes: twentyParts.nodes.map(n => ({ ...source, ...n, label: n.id })) };
@@ -11,12 +11,12 @@ async function open(page: Page, data: unknown) {
   await page.goto("/app");
 }
 
-for (const project of [nineParts, twenty]) {
+for (const project of [nineParts, twenty, busy]) {
   for (const shared of [false, true]) {
     test(`${project.nodes.length} parts in ${shared ? "shared view" : "builder"} avoid every card`, async ({ page, request }, info) => {
-      await page.setViewportSize({ width: project === twenty ? 2200 : 1640, height: 940 });
+      await page.setViewportSize({ width: project !== nineParts ? 2400 : 1640, height: 940 });
       if (shared) {
-        const id = "Routes" + String(project.nodes.length).padStart(2, "0");
+        const id = (project === busy ? "BusyXX" : "Routes") + String(project.nodes.length).padStart(2, "0");
         expect((await request.put(info.config.metadata.fakeURL + "/fixture",
           { data: { id, data: project, failures: 0 } })).ok()).toBe(true);
         await page.goto("/p/" + id);
@@ -25,7 +25,7 @@ for (const project of [nineParts, twenty]) {
       if (process.env.LINE_SHOTS) {
         await page.getByRole("button", { name: /fit view/i }).click();
         await page.mouse.move(1, 1);
-        await page.screenshot({ path: process.env.LINE_SHOTS + "/" + project.nodes.length + (shared ? "-shared" : "") + ".png" });
+        await page.screenshot({ path: process.env.LINE_SHOTS + "/" + (project === busy ? "busy" : project.nodes.length) + (shared ? "-shared" : "") + ".png" });
       }
       for (const target of [0.56, 0.64, 0.65, 1, 1.5]) {
         const errors = await page.locator(".react-flow__pane").evaluate(async (pane, { target, edges }) => {
@@ -45,6 +45,12 @@ for (const project of [nineParts, twenty]) {
             "server1-cache": [4.5, 6], "server2-cache": [4.5, 6], "cache-sql": [3],
             "server1-queue": [4.5, 1.5], "server2-queue": [1.5], "queue-worker": [1.5],
           };
+          if (edges.length === 10) {
+            const cuts = Array.from(document.querySelectorAll(".traffic-line"))
+              .filter(el => el.getAttribute("d")!.includes(" M"));
+            if (cuts.length !== 1 || cuts[0].closest(".react-flow__edge")?.getAttribute("data-id") !== "server1-queue")
+              errors.push("wrong opening");
+          }
           const arrivals = new Map<string, number>();
           for (const { id, source, target } of edges) {
             const edge = document.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
@@ -80,7 +86,7 @@ for (const project of [nineParts, twenty]) {
           return errors;
         }, { target, edges: project.edges });
         if (process.env.LINE_SHOTS && target !== 0.64) {
-          await page.screenshot({ path: process.env.LINE_SHOTS + "/" + project.nodes.length +
+          await page.screenshot({ path: process.env.LINE_SHOTS + "/" + (project === busy ? "busy" : project.nodes.length) +
             (shared ? "-shared" : "") + "-" + Math.round(target * 100) + ".png" });
         }
         expect(errors, String(target)).toEqual([]);
@@ -199,4 +205,21 @@ test("traffic edits redraw the builder without persisting widths", async ({ page
   await expect.poll(() => width("server1-cache")).toBe(1.5);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project")!).workload.dau)).toBe(1000);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project")!).edges)).toEqual(nineParts.edges);
+});
+
+test("the sample opening has flat ends and remains selectable", async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 940 });
+  await open(page, nineParts);
+  const edge = page.locator('.react-flow__edge[data-id="server1-queue"]');
+  const cut = edge.locator(".traffic-line").last();
+  await expect(cut).toHaveCSS("stroke-linecap", "butt");
+  const [x, y, size] = await cut.evaluate((el: SVGPathElement) => {
+    const [, a, b, c, d] = el.getAttribute("d")!.match(/L([\d.-]+) ([\d.-]+) M([\d.-]+) ([\d.-]+)/)!.map(Number);
+    const matrix = el.getScreenCTM()!;
+    const p = new DOMPoint((a + c) / 2, (b + d) / 2).matrixTransform(matrix);
+    return [p.x, p.y, Math.hypot(a - c, b - d) * matrix.a];
+  });
+  expect(size).toBeCloseTo(10);
+  await page.mouse.click(x, y);
+  await expect(edge).toHaveClass(/selected/);
 });
