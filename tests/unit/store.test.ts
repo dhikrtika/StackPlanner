@@ -916,8 +916,8 @@ describe("display positions", () => {
 });
 
 describe("drag saves", () => {
-  function setup() {
-    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(saved) });
+  function setup(project = saved) {
+    const storage = memoryStorage({ [STORAGE_KEYS.project]: serializeProject(project) });
     const store = createCanvasStore(storage);
     const state = store.getState();
     state.hydrate();
@@ -930,6 +930,44 @@ describe("drag saves", () => {
     }
     return { storage, store, state, reads, writes, move };
   }
+
+  it.each([1, 2])("reloads the snapped layout after adding while holding %i selected cards", count => {
+    const { storage, store, state } = setup();
+    const held = saved.nodes.slice(0, count);
+    state.onNodesChange(new NodeChangeset(held.map(({ id }) => ({ type: "select", id, selected: true }))));
+    function drag(dragging: boolean) {
+      state.onNodesChange(new NodeChangeset(held.map(({ id }, i) => ({
+        type: "position", id, position: { x: 80.4 + i * 350, y: 500 }, dragging,
+      }))), "a");
+    }
+    drag(true);
+    state.addNode("database");
+    expect(savedProject(storage).nodes[0].x).toBe(80.4);
+    drag(false);
+    const visible = store.getState().nodes.map(n => n.position);
+    expect(visible[0]).toEqual({ x: 40, y: 500 });
+    if (count === 2) expect(visible[1]).toEqual({ x: 390, y: 500 });
+    const reload = createCanvasStore(storage);
+    reload.getState().hydrate();
+    expect(reload.getState().nodes.map(n => n.position)).toEqual(visible);
+  });
+
+  it("keeps the original crowded positions on selection and a stationary release", () => {
+    const { storage, state, writes, move } = setup(mapping.flowToProject(mapping.projectToFlow(saved)));
+    state.selectNode("a");
+    move(0);
+    move(0, false);
+    expect(savedProject(storage)).toEqual(saved);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each(["update", "replace"] as const)("adopts visible positions when a node %s moves a card", type => {
+    const { storage, store, state } = setup();
+    const item = { ...store.getState().nodes[0], position: { x: -10, y: 0 } };
+    state.onNodesChange(new NodeChangeset([{ type, id: item.id, item }]));
+    expect(store.getState().nodes[0].position.x).toBe(-10);
+    expect(savedProject(storage).nodes.map(n => n.x)).toEqual([-10, 350]);
+  });
 
   it("defers only the drag, including multi-selection, until the final position", () => {
     const { storage, state, reads, writes, move } = setup();
