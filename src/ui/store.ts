@@ -251,11 +251,12 @@ export function createCanvasStore(storage: StorageLike | null = browserStorage()
         // Continue in the snap direction to the next clear whole pixel.
         if (offset) {
           const up = offset.y < 0;
-          let obstacle;
-          while ((obstacle = nodes.find(n => tooClose(n.position, node.position)))) {
+          // At huge coordinates even a whole-pixel correction can round back to the same point.
+          for (let i = 0; i < nodes.length; i++) {
+            const obstacle = nodes.find(n => tooClose(n.position, node.position));
+            if (!obstacle) break;
             const y = obstacle.position.y;
-            const gap = Math.max(CARD_STEP.y, Math.abs(y) * Number.EPSILON * 2);
-            node.position.y = up ? Math.floor(y - gap) : Math.ceil(y + gap);
+            node.position.y = up ? Math.floor(y - CARD_STEP.y) : Math.ceil(y + CARD_STEP.y);
           }
         }
         const all = [...nodes, node];
