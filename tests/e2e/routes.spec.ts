@@ -27,7 +27,7 @@ for (const project of [nineParts, twenty]) {
         await page.mouse.move(1, 1);
         await page.screenshot({ path: process.env.LINE_SHOTS + "/" + project.nodes.length + (shared ? "-shared" : "") + ".png" });
       }
-      for (const target of [0.56, 0.64, 0.65, 1]) {
+      for (const target of [0.56, 0.64, 0.65, 1, 1.5]) {
         const errors = await page.locator(".react-flow__pane").evaluate(async (pane, { target, edges }) => {
           const scale = () => new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")!).transform).a;
           pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true,
@@ -37,10 +37,22 @@ for (const project of [nineParts, twenty]) {
           if (Math.abs(scale() - target) > 0.00001) errors.push("zoom " + scale());
           const cards = new Map(Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node"),
             el => [el.dataset.id, el.querySelector('[data-testid="canvas-card"]')!.getBoundingClientRect()]));
+          const expected: Record<string, number[]> = {
+            "frontend-gateway": [6], "gateway-balancer": [6],
+            "balancer-server1": [6, 4.5], "balancer-server2": [6, 4.5],
+            "server1-cache": [4.5, 6], "server2-cache": [4.5, 6], "cache-sql": [3],
+            "server1-queue": [4.5, 1.5], "server2-queue": [1.5], "queue-worker": [1.5],
+          };
+          const arrivals = new Map<string, number>();
           for (const { id, source, target } of edges) {
             const edge = document.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
             const path = edge.querySelector<SVGPathElement>(".react-flow__edge-path")!;
             const matrix = path.getScreenCTM()!;
+            const widths = Array.from(edge.querySelectorAll(".traffic-line"),
+              el => Math.round(parseFloat(getComputedStyle(el).strokeWidth) * matrix.a * 100) / 100);
+            if (!widths.length || (edges.length === 10 && String(widths) !== String(expected[id])))
+              errors.push(id + " widths " + widths);
+            if (edge.querySelector("polygon")) arrivals.set(target, widths[widths.length - 1]);
             const at = (d: number) => path.getPointAtLength(d).matrixTransform(matrix);
             const length = path.getTotalLength(), start = at(0), end = at(length);
             const a = cards.get(source)!, b = cards.get(target)!;
@@ -60,7 +72,7 @@ for (const project of [nineParts, twenty]) {
             const arrows = Array.from(document.querySelectorAll(".react-flow__edge polygon"),
               el => el.getBoundingClientRect()).filter(r => Math.hypot(r.right - box.left,
                 r.top + r.height / 2 - box.top - box.height / 2) < 0.1);
-            if (arrows.length !== 1 || Math.abs(arrows[0].width - (7 + 0.7 * scale())) > 0.1 ||
+            if (arrows.length !== 1 || Math.abs(arrows[0].width - (7 + 0.7 * arrivals.get(id)!)) > 0.1 ||
               Math.abs(arrows[0].height - 1.44 * arrows[0].width) > 0.1) errors.push(id + " arrow");
           }
           return errors;
@@ -166,4 +178,19 @@ test("keyboard moves and release close to a neighbor leave distant lanes alone",
   expect(await line.getAttribute("d")).toBe(before);
   await moved.blur();
   expect(await line.getAttribute("d")).toBe(before);
+});
+
+test("traffic edits redraw the builder without persisting widths", async ({ page }) => {
+  await open(page, nineParts);
+  const width = (id: string) => page.locator(`.react-flow__edge[data-id="${id}"] .traffic-line`).last()
+    .evaluate(el => Math.round(parseFloat(getComputedStyle(el).strokeWidth) * (el as SVGPathElement).getScreenCTM()!.a * 10) / 10);
+  await expect(page.locator(paths)).toHaveCount(10);
+  await page.getByLabel("Reads", { exact: true }).fill("0");
+  await page.getByLabel("Reads", { exact: true }).press("Enter");
+  await expect.poll(() => width("cache-sql")).toBe(6);
+  await page.getByLabel("Daily users", { exact: true }).fill("1000");
+  await page.getByLabel("Daily users", { exact: true }).press("Enter");
+  await expect.poll(() => width("server1-cache")).toBe(1.5);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project")!).workload.dau)).toBe(1000);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("stackplanner:project")!).edges)).toEqual(nineParts.edges);
 });
