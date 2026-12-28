@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { createDisplayEdges } from "@/ui/CardFlow";
-import { createRouting, lineWidth } from "@/ui/edgeStyle";
+import { createRouting, lineWidth, strokePaths } from "@/ui/edgeStyle";
 import { projectToFlow } from "@/ui/flowMapping";
 import { createTrafficSelector } from "@/ui/traffic";
 import { nineParts, source } from "../canvases";
@@ -99,4 +99,50 @@ test("every interval matches a slow sweep of coincident, related, same-direction
   }
   expect(changes).toBeGreaterThan(0);
   expect(unrelated).toBeGreaterThan(0);
+});
+
+const zooms = [0.56, 0.6, 0.64, 0.65, 0.8, 1, 1.5, 2];
+
+function example(coords: number[][], links: number[][], zoom: number) {
+  const nodes = coords.map(([x, y], i) => ({ id: String(i), type: "card" as const,
+    position: { x, y }, data: { ...source, componentKind: source.kind } }));
+  const edges = links.map(([a, b], i) => ({ id: String(i), source: String(a), target: String(b) }));
+  return [...createRouting()(nodes, edges, zoom, new Map(links.map((l, i) => [String(i), l[2]]))).lines.values()];
+}
+
+test("a short step can reverse or collapse without losing either corner", () => {
+  const cases = [{ coords: [[40, 130], [740, 580], [1090, 150], [1090, 540], [740, 70]],
+    links: [[0, 3, 600], [0, 2, 600]] }, ...randomLayouts(981, 20).map(({ nodes, edges }) => ({
+    coords: nodes.map(n => [n.x, n.y]), links: edges.map((e, i) => [+e.source, +e.target, i % 2 ? 60 : 600]),
+  }))];
+  for (const { coords, links } of cases) for (const zoom of zooms) {
+    for (const { points, pieces } of example(coords, links, zoom)) {
+      let index = 0;
+      for (const piece of pieces) {
+        for (let i = 1; i < piece.points.length; i++) {
+          const a = piece.points[i - 1], b = piece.points[i], end = points[index + 1];
+          if (a.x !== b.x && a.y !== b.y) throw Error("Slanted stroke");
+          if (b.x === end.x && b.y === end.y) index++;
+          else if ((a.x !== end.x || b.x !== end.x) && (a.y !== end.y || b.y !== end.y)) throw Error("Missing bend");
+        }
+      }
+      if (index !== points.length - 1) throw Error("Incomplete route");
+    }
+  }
+});
+
+test("the width changes at the displayed offset port lane", () => {
+  for (const zoom of zooms) {
+    const [main, branch] = example([[40, 370], [390, 440], [390, 170], [1090, 390]],
+      [[0, 3, 1200], [2, 3, 50], [0, 2, 50]], zoom);
+    expect(branch.pieces[1].points[0]).toEqual(main.points[1]);
+  }
+});
+
+test("a card held four pixels from the target preserves the summed arrow", () => {
+  const lines = example([[0, 0], [0, 300], [800, 150], [608, 150]], [[0, 2, 290], [1, 2, 290]], 1);
+  for (const line of lines) {
+    expect(line.pieces.at(-1)?.width).toBe(4.5);
+    expect(strokePaths(line).length).toBeCloseTo(10.15);
+  }
 });

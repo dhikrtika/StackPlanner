@@ -157,3 +157,26 @@ test("busy traffic leaves daylight between parallel strokes and unrelated cards"
     }
   }
 });
+
+test("nearly coincident runs share the strongest crossing even across a rounding boundary", () => {
+  const a = line(1.5, [0, 0.00049], [100, 0.00049]);
+  const b = line(6, [0, 0.00051], [100, 0.00051]);
+  const vertical = down(50, 3);
+  cutCrossings([a, vertical, b]);
+  expect(gaps(a)).toEqual([]);
+  expect(gaps(b)).toEqual([]);
+  expect(gaps(vertical)).toHaveLength(1);
+});
+
+test("a fork at the crossing blocks a cut that would be filled on one side", () => {
+  const main = across(), fork = line(3, [0, 0], [40, 0], [40, 40], [100, 40]);
+  cutCrossings([main, fork, down(40)]);
+  expect(gaps(main)).toEqual([]);
+  expect(gaps(fork)).toEqual([]);
+});
+
+test("the bend stops where the adjacent opening starts", () => {
+  const bend = line(3, [0, 0], [40, 0], [40, 40], [100, 40]);
+  cutCrossings([bend, down(37)]);
+  expect(strokePaths(bend).strokes[0].path).toContain("M38.5 0 L38.5 0 A1.5 1.5");
+});

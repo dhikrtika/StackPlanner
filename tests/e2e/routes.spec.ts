@@ -134,6 +134,7 @@ test("overlapping parts retain a selectable fallback", async ({ page }) => {
   await page.mouse.click(p[0], p[1]);
   await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
   const selected = page.locator(".react-flow__edge.selected");
+  await expect(selected.locator(".traffic-line")).toHaveCSS("stroke", "rgb(22, 32, 28)");
   const stroke = await selected.locator(paths).evaluate(el => getComputedStyle(el).stroke);
   await expect(selected.locator("polygon")).toHaveCSS("fill", stroke);
   await page.keyboard.press("Delete");
