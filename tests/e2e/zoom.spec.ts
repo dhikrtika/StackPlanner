@@ -536,3 +536,27 @@ test("Fit anchors an oversized design at the top and panning clears the fixed co
   await checkVisible(page);
   expect(await controls.boundingBox()).toEqual(before);
 });
+
+test("every arrow key moves a card after deleting a held card", async ({ page }) => {
+  await open(page, JSON.stringify(layout(4, 2, 400, 200)));
+  await zoom(page, 0.56);
+  expect(await scale(page)).toBeCloseTo(0.56);
+  await cards(page).first().hover();
+  await page.mouse.down();
+  await page.keyboard.press("Delete");
+  await expect(cards(page)).toHaveCount(3);
+  await page.mouse.up();
+
+  const nodes = page.locator(".react-flow__node");
+  await nodes.first().focus();
+  await page.keyboard.press("Tab");
+  const node = nodes.nth(1);
+  await expect(node).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(node).toHaveClass(/selected/);
+  const before = (await node.boundingBox())!;
+  for (const dx of [5, 10, 15]) {
+    await page.keyboard.press("ArrowRight");
+    expect((await node.boundingBox())!.x - before.x).toBeCloseTo(dx * 0.56, 1);
+  }
+});

@@ -1113,11 +1113,20 @@ function checkReload(points: { x: number; y: number }[], drop?: { x: number; y: 
   reload.getState().hydrate();
   const after = reload.getState().nodes;
   expect(after).toHaveLength(nodes.length + 1);
-  store.getState().nodes.forEach(({ position: p }, i) => {
-    const q = after[i].position;
-    if (Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) > 1) expect(q).toEqual(p);
-  });
+  expect(after.map(n => n.position)).toEqual(visible.map(n => n.position));
 }
+
+it("reloads additions without any shift across 1 to 200 cards", () => {
+  let seed = 12345;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let count = 1; count <= 200; count++) {
+    const origin = count % 3 === 0 ? -1e10 : count % 3 === 1 ? 1e10 : 0;
+    const point = () => ({ x: origin + random() * 3000 - 1500, y: random() * 2000 - 1000 });
+    const points = Array.from({ length: count }, point);
+    if (count % 2) points.forEach(p => { p.x = Math.round(p.x); p.y = Math.round(p.y); });
+    checkReload(points, point());
+  }
+});
 
 it.each([[210, 110], [200, 90]])("keeps a click-add in place on a %i by %i grid", (dx, dy) => {
   checkReload(Array.from({ length: 14 }, (_, i) => ({ x: 40 + i % 4 * dx, y: 60 + Math.floor(i / 4) * dy })));
